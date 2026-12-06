@@ -1,0 +1,1543 @@
+local CoreGui = game:GetService("CoreGui")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
+local VirtualUser = game:GetService("VirtualUser")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+if CoreGui:FindFirstChild("ThanhPhuzCyberFrame") then
+	CoreGui.ThanhPhuzCyberFrame:Destroy()
+end
+
+-- =========================================================
+-- PHẦN 1: ADMIN, KEY (KÝ TỰ BYTE THOÁT) & LƯU DỮ LIỆU
+-- =========================================================
+local ADMIN_USERNAME = "\98\116\112\116\101\115\116\103\97\109\101" -- btptestgame
+local DURATION_24H30P = (24 * 3600) + (30 * 60) -- 88200s
+local DURATION_30M = 30 * 60 -- 1800s
+
+local KEY_DURATIONS = {
+	["\84\104\97\110\104\80\117\104\122\95\65\55\107\50\81\109\57\88\122\52"] = DURATION_24H30P,
+	["\84\104\97\110\104\80\117\104\122\95\66\51\110\82\56\118\76\112\49\89"] = DURATION_24H30P,
+	["\84\104\97\110\104\80\117\104\122\95\67\57\116\87\53\104\74\100\54\75"] = DURATION_24H30P,
+	["\84\104\97\110\104\80\117\104\122\95\68\50\102\71\55\115\78\113\56\77"] = DURATION_24H30P,
+	["\84\104\97\110\104\80\117\104\122\95\69\54\121\72\52\98\86\99\51\82"] = DURATION_24H30P,
+	["\84\104\97\110\104\80\117\104\122\95\70\49\117\74\57\107\80\122\53\84"] = DURATION_24H30P,
+	["\84\104\97\110\104\80\117\104\122\95\71\56\105\75\50\109\87\120\55\81"] = DURATION_24H30P,
+	["\84\104\97\110\104\80\117\104\122\95\72\53\111\76\54\110\90\100\50\86"] = DURATION_24H30P,
+	["\84\104\97\110\104\80\117\104\122\95\74\52\112\77\49\113\89\98\57\83"] = DURATION_24H30P,
+	["\84\104\97\110\104\80\117\104\122\95\75\55\118\78\51\114\84\99\54\87"] = DURATION_24H30P,
+	["\67\111\110\67\104\111\65\110\67\117\99\72\117\121\67\104\105\109"] = DURATION_30M,
+}
+
+local function isAdminPlayer()
+	local cleanAdmin = string.lower((ADMIN_USERNAME:gsub("^@", "")))
+	local currentName = string.lower(tostring(LocalPlayer and LocalPlayer.Name or ""))
+	return currentName == cleanAdmin
+end
+
+local SAVE_FILE_NAME = "tp_player_data_" .. tostring(LocalPlayer.UserId) .. ".dat"
+
+local function loadPlayerKeyData()
+	local defaultData = {
+		OwnerUserId = LocalPlayer.UserId,
+		ActiveKey = nil,
+		ExpiresAt = 0,
+		UsedKeys = {},
+	}
+
+	if typeof(isfile) == "function" and typeof(readfile) == "function" then
+		local ok, raw = pcall(function()
+			if isfile(SAVE_FILE_NAME) then
+				return readfile(SAVE_FILE_NAME)
+			end
+			return nil
+		end)
+		if ok and type(raw) == "string" and raw ~= "" then
+			local decOk, decoded = pcall(function()
+				return HttpService:JSONDecode(raw)
+			end)
+			if decOk and type(decoded) == "table" and tonumber(decoded.OwnerUserId) == LocalPlayer.UserId then
+				defaultData.ActiveKey = decoded.ActiveKey
+				defaultData.ExpiresAt = tonumber(decoded.ExpiresAt) or 0
+				defaultData.UsedKeys = type(decoded.UsedKeys) == "table" and decoded.UsedKeys or {}
+			end
+		end
+	end
+
+	return defaultData
+end
+
+local function savePlayerKeyData(data)
+	if typeof(writefile) == "function" then
+		pcall(function()
+			local encoded = HttpService:JSONEncode({
+				OwnerUserId = LocalPlayer.UserId,
+				ActiveKey = data.ActiveKey,
+				ExpiresAt = data.ExpiresAt,
+				UsedKeys = data.UsedKeys,
+			})
+			writefile(SAVE_FILE_NAME, encoded)
+		end)
+	end
+end
+
+local function formatDuration(seconds)
+	seconds = math.max(0, math.floor(seconds))
+	local h = math.floor(seconds / 3600)
+	local m = math.floor((seconds % 3600) / 60)
+	local s = seconds % 60
+	return string.format("%02dh:%02dm:%02ds", h, m, s)
+end
+
+local playerKeyData = loadPlayerKeyData()
+local isAdminBypass = isAdminPlayer()
+
+local function getRemainingKeyTime()
+	if isAdminBypass then
+		return math.huge
+	end
+	if not playerKeyData.ActiveKey then
+		return 0
+	end
+	local rem = (tonumber(playerKeyData.ExpiresAt) or 0) - os.time()
+	if rem <= 0 then
+		playerKeyData.ActiveKey = nil
+		playerKeyData.ExpiresAt = 0
+		savePlayerKeyData(playerKeyData)
+		return 0
+	end
+	return rem
+end
+
+local function redeemKey(inputKey)
+	local cleanKey = tostring(inputKey or ""):match("^%s*(.-)%s*$")
+	if cleanKey == "" then
+		return false, "Chưa nhập key!"
+	end
+
+	local duration = KEY_DURATIONS[cleanKey]
+	if not duration then
+		return false, "Key không hợp lệ!"
+	end
+
+	if playerKeyData.UsedKeys[cleanKey] then
+		return false, "Key đã dùng & khóa vĩnh viễn!"
+	end
+
+	playerKeyData.UsedKeys[cleanKey] = {
+		UsedAt = os.time(),
+		UserId = LocalPlayer.UserId,
+		Duration = duration,
+		LockedPermanent = true,
+	}
+	playerKeyData.ActiveKey = cleanKey
+	playerKeyData.ExpiresAt = os.time() + duration
+	savePlayerKeyData(playerKeyData)
+
+	local labelDur = (duration == DURATION_30M) and "30 phút" or "24h30p"
+	return true, "Kích hoạt thành công (" .. labelDur .. ")!"
+end
+
+local ZENHUB_SCRIPTS = {
+	[1] = {
+		Name = "zenhub 1",
+		Code = function()
+			loadstring(game:HttpGet("https://www.zenhubdev.cv/api/loader/bloxfruitautobounty"))()
+		end,
+	},
+	[2] = {
+		Name = "zenhub 2",
+		Code = function()
+			loadstring(game:HttpGet("https://www.zenhubdev.cv/api/loader/bloxfruitaimbot"))()
+		end,
+	},
+	[3] = {
+		Name = "zenhub 3",
+		Code = function()
+			loadstring(game:HttpGet("https://www.zenhubdev.cv/api/loader/bloxfruitmainhub"))()
+		end,
+	},
+}
+
+local function runRedHubZ()
+	local ok, err = pcall(function()
+		loadstring(game:HttpGet("https://raw.githubusercontent.com/redzx999/redzhub/refs/heads/main/mainvn.luau"))()
+	end)
+	if ok then
+		print("Đang chạy: redhubz")
+	else
+		warn("Lỗi khi chạy redhubz:", err)
+	end
+end
+
+local function runAstralHub()
+	local ok, err = pcall(function()
+		loadstring(game:HttpGet("https://raw.githubusercontent.com/Vcsk/AstralHub/main/Main.lua", true))()
+	end)
+	if ok then
+		print("Đang chạy: AstralHub")
+	else
+		warn("Lỗi khi chạy AstralHub:", err)
+	end
+end
+
+local function runHoHoHub()
+	local ok, err = pcall(function()
+		loadstring(game:HttpGet("https://raw.githubusercontent.com/acsu123/HOHO_H/main/Loading_UI"))()
+	end)
+	if ok then
+		print("Đang chạy: HoHoHub")
+	else
+		warn("Lỗi khi chạy HoHoHub:", err)
+	end
+end
+-- =========================================================
+-- PHẦN 2: GIAO DIỆN CHÍNH, BẢNG KEY & SIDEBAR
+-- =========================================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ThanhPhuzCyberFrame"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.Parent = CoreGui
+
+local animatedGradients = {}
+local cyberColorSequence = ColorSequence.new({
+	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(185, 70, 255)),
+	ColorSequenceKeypoint.new(0.35, Color3.fromRGB(0, 175, 255)),
+	ColorSequenceKeypoint.new(0.68, Color3.fromRGB(255, 255, 255)),
+	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(185, 70, 255)),
+})
+
+local function attachCyberBorder(parentObj, thickness, initialOffset)
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = thickness or 1.4
+	stroke.Color = Color3.fromRGB(255, 255, 255)
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = parentObj
+
+	local grad = Instance.new("UIGradient")
+	grad.Color = cyberColorSequence
+	grad.Rotation = initialOffset or 0
+	grad.Parent = stroke
+
+	table.insert(animatedGradients, {
+		Gradient = grad,
+		Offset = initialOffset or 0,
+	})
+	return stroke
+end
+
+local function styleCrispText(textObj, textSize, textColor, strokeThickness)
+	textObj.Font = Enum.Font.GothamBold
+	textObj.TextSize = textSize or 10
+	textObj.TextColor3 = textColor or Color3.fromRGB(255, 255, 255)
+	textObj.TextStrokeTransparency = 1
+	textObj.TextWrapped = true
+
+	local tStroke = Instance.new("UIStroke")
+	tStroke.Thickness = strokeThickness or 0.9
+	tStroke.Color = Color3.fromRGB(0, 0, 0)
+	tStroke.Transparency = 0.1
+	tStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+	tStroke.Parent = textObj
+end
+
+local auraLayers = {}
+local function attachSoftRedAura(targetFrame, baseCornerRadius)
+	local auraHolder = Instance.new("Frame")
+	auraHolder.Name = "SoftRedAura"
+	auraHolder.Size = UDim2.new(1, 0, 1, 0)
+	auraHolder.BackgroundTransparency = 1
+	auraHolder.ZIndex = 0
+	auraHolder.Parent = targetFrame
+
+	local steps = 6
+	for i = 1, steps do
+		local spread = i * 4
+		local baseTrans = 0.87 + (i / steps) * 0.12
+
+		local layer = Instance.new("Frame")
+		layer.AnchorPoint = Vector2.new(0.5, 0.5)
+		layer.Position = UDim2.new(0.5, 0, 0.5, 0)
+		layer.Size = UDim2.new(1, spread * 2, 1, spread * 2)
+		layer.BackgroundColor3 = Color3.fromRGB(255, 30, 50)
+		layer.BackgroundTransparency = baseTrans
+		layer.BorderSizePixel = 0
+		layer.ZIndex = 0
+		layer.Parent = auraHolder
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, (baseCornerRadius or 8) + spread)
+		corner.Parent = layer
+
+		table.insert(auraLayers, {
+			Holder = auraHolder,
+			Frame = layer,
+			BaseSpread = spread,
+			BaseTrans = baseTrans,
+		})
+	end
+	return auraHolder
+end
+
+local shouldOpenMainDirectly = isAdminBypass or (getRemainingKeyTime() > 0)
+
+local KeyWindow = Instance.new("Frame")
+KeyWindow.Name = "CyberKeyWindow"
+KeyWindow.Size = UDim2.new(0, 320, 0, 168)
+KeyWindow.Position = UDim2.new(0.5, -160, 0.5, -84)
+KeyWindow.BackgroundColor3 = Color3.fromRGB(14, 10, 28)
+KeyWindow.BorderSizePixel = 0
+KeyWindow.Active = true
+KeyWindow.Draggable = true
+KeyWindow.Visible = not shouldOpenMainDirectly
+KeyWindow.ZIndex = 20
+KeyWindow.Parent = ScreenGui
+Instance.new("UICorner", KeyWindow).CornerRadius = UDim.new(0, 9)
+attachCyberBorder(KeyWindow, 1.6, 15)
+attachSoftRedAura(KeyWindow, 9)
+
+local KeyHeader = Instance.new("Frame")
+KeyHeader.Size = UDim2.new(1, 0, 0, 30)
+KeyHeader.BackgroundColor3 = Color3.fromRGB(22, 14, 42)
+KeyHeader.BorderSizePixel = 0
+KeyHeader.ZIndex = 21
+KeyHeader.Parent = KeyWindow
+Instance.new("UICorner", KeyHeader).CornerRadius = UDim.new(0, 9)
+attachCyberBorder(KeyHeader, 1.3, 55)
+
+local KeyHeaderTitle = Instance.new("TextLabel")
+KeyHeaderTitle.Size = UDim2.new(1, -16, 1, 0)
+KeyHeaderTitle.Position = UDim2.new(0, 10, 0, 0)
+KeyHeaderTitle.BackgroundTransparency = 1
+KeyHeaderTitle.Text = "ThanhPhuz Cyber | KEY SYSTEM"
+KeyHeaderTitle.TextXAlignment = Enum.TextXAlignment.Left
+KeyHeaderTitle.ZIndex = 22
+KeyHeaderTitle.Parent = KeyHeader
+styleCrispText(KeyHeaderTitle, 11, Color3.fromRGB(255, 255, 255), 1.1)
+
+local KeyBox = Instance.new("TextBox")
+KeyBox.Name = "KeyInputBox"
+KeyBox.Size = UDim2.new(0.9, 0, 0, 32)
+KeyBox.AnchorPoint = Vector2.new(0.5, 0)
+KeyBox.Position = UDim2.new(0.5, 0, 0, 38)
+KeyBox.BackgroundColor3 = Color3.fromRGB(22, 16, 44)
+KeyBox.PlaceholderText = "Nhập key..."
+KeyBox.PlaceholderColor3 = Color3.fromRGB(150, 145, 175)
+KeyBox.Text = ""
+KeyBox.ClearTextOnFocus = false
+KeyBox.BorderSizePixel = 0
+KeyBox.ZIndex = 22
+KeyBox.Parent = KeyWindow
+Instance.new("UICorner", KeyBox).CornerRadius = UDim.new(0, 7)
+styleCrispText(KeyBox, 11, Color3.fromRGB(255, 255, 255), 1.1)
+attachCyberBorder(KeyBox, 1.4, 145)
+
+local CheckKeyBtn = Instance.new("TextButton")
+CheckKeyBtn.Name = "CheckKeyBtn"
+CheckKeyBtn.Size = UDim2.new(0.46, 0, 0, 28)
+CheckKeyBtn.AnchorPoint = Vector2.new(0.5, 0)
+CheckKeyBtn.Position = UDim2.new(0.5, 0, 0, 78)
+CheckKeyBtn.BackgroundColor3 = Color3.fromRGB(34, 24, 68)
+CheckKeyBtn.Text = "Check Key"
+CheckKeyBtn.BorderSizePixel = 0
+CheckKeyBtn.ZIndex = 22
+CheckKeyBtn.Parent = KeyWindow
+Instance.new("UICorner", CheckKeyBtn).CornerRadius = UDim.new(0, 7)
+styleCrispText(CheckKeyBtn, 11, Color3.fromRGB(0, 225, 255), 1.1)
+attachCyberBorder(CheckKeyBtn, 1.3, 95)
+
+local KeyStatusNote = Instance.new("TextLabel")
+KeyStatusNote.Size = UDim2.new(0.9, 0, 0, 28)
+KeyStatusNote.AnchorPoint = Vector2.new(0.5, 0)
+KeyStatusNote.Position = UDim2.new(0.5, 0, 0, 114)
+KeyStatusNote.BackgroundTransparency = 1
+KeyStatusNote.Text = "Mỗi key dùng 1 lần rồi khóa vĩnh viễn"
+KeyStatusNote.ZIndex = 22
+KeyStatusNote.Parent = KeyWindow
+styleCrispText(KeyStatusNote, 10, Color3.fromRGB(255, 190, 90), 1)
+
+local MENU_WIDTH = 368
+local MENU_HEIGHT = 296
+
+local Main = Instance.new("Frame")
+Main.Name = "MainFrame"
+Main.Size = UDim2.new(0, MENU_WIDTH, 0, MENU_HEIGHT)
+Main.Position = UDim2.new(0.5, -MENU_WIDTH / 2, 0.5, -MENU_HEIGHT / 2)
+Main.BackgroundTransparency = 1
+Main.Active = true
+Main.Draggable = true
+Main.Visible = shouldOpenMainDirectly
+Main.ZIndex = 1
+Main.Parent = ScreenGui
+
+local MainAura = attachSoftRedAura(Main, 10)
+
+local MainBody = Instance.new("Frame")
+MainBody.Name = "MainBody"
+MainBody.Size = UDim2.new(1, 0, 1, 0)
+MainBody.BackgroundTransparency = 1
+MainBody.ZIndex = 2
+MainBody.Parent = Main
+
+local TopBlock = Instance.new("Frame")
+TopBlock.Size = UDim2.new(1, 0, 0, 34)
+TopBlock.BackgroundColor3 = Color3.fromRGB(10, 6, 20)
+TopBlock.BorderSizePixel = 0
+TopBlock.ZIndex = 2
+TopBlock.Parent = MainBody
+
+local MidBlock = Instance.new("Frame")
+MidBlock.Position = UDim2.new(0.5, 0, 0, 34)
+MidBlock.AnchorPoint = Vector2.new(0.5, 0)
+MidBlock.Size = UDim2.new(1, -10, 1, -68)
+MidBlock.BackgroundColor3 = Color3.fromRGB(10, 6, 20)
+MidBlock.BorderSizePixel = 0
+MidBlock.ZIndex = 2
+MidBlock.Parent = MainBody
+
+local BottomBlock = Instance.new("Frame")
+BottomBlock.Size = UDim2.new(1, 0, 0, 34)
+BottomBlock.Position = UDim2.new(0, 0, 1, -34)
+BottomBlock.BackgroundColor3 = Color3.fromRGB(10, 6, 20)
+BottomBlock.BorderSizePixel = 0
+BottomBlock.ZIndex = 2
+BottomBlock.Parent = MainBody
+
+attachCyberBorder(TopBlock, 1.5, 0)
+attachCyberBorder(MidBlock, 1.5, 45)
+attachCyberBorder(BottomBlock, 1.5, 90)
+
+local BottomStatusLabel = Instance.new("TextLabel")
+BottomStatusLabel.Name = "BottomStatusLabel"
+BottomStatusLabel.Size = UDim2.new(0.85, 0, 0.72, 0)
+BottomStatusLabel.AnchorPoint = Vector2.new(1, 1)
+BottomStatusLabel.Position = UDim2.new(0.96, 0, 0.88, 0)
+BottomStatusLabel.BackgroundTransparency = 1
+BottomStatusLabel.Text = isAdminBypass and "Admin (@btptestgame): Không cần key" or ("Key còn: " .. formatDuration(getRemainingKeyTime()))
+BottomStatusLabel.TextXAlignment = Enum.TextXAlignment.Right
+BottomStatusLabel.TextYAlignment = Enum.TextYAlignment.Bottom
+BottomStatusLabel.ZIndex = 12
+BottomStatusLabel.Parent = BottomBlock
+styleCrispText(BottomStatusLabel, 9, Color3.fromRGB(80, 255, 160), 0.9)
+
+local function CreateChamfer(pos, rotation, idx)
+	local Chamfer = Instance.new("Frame")
+	Chamfer.Size = UDim2.new(0, 16, 0, 16)
+	Chamfer.Position = pos
+	Chamfer.BackgroundColor3 = Color3.fromRGB(10, 6, 20)
+	Chamfer.BorderSizePixel = 0
+	Chamfer.Rotation = rotation
+	Chamfer.ZIndex = 3
+	Chamfer.Parent = MainBody
+
+	attachCyberBorder(Chamfer, 1.4, idx * 30)
+end
+
+CreateChamfer(UDim2.new(0, 6, 0, 26), 45, 1)
+CreateChamfer(UDim2.new(1, -22, 0, 26), -45, 2)
+CreateChamfer(UDim2.new(0, 6, 1, -42), -45, 3)
+CreateChamfer(UDim2.new(1, -22, 1, -42), 45, 4)
+
+local function CreateSideBar(anchor, pos, idx)
+	local Bar = Instance.new("Frame")
+	Bar.Size = UDim2.new(0, 6, 0, 204)
+	Bar.AnchorPoint = anchor
+	Bar.Position = pos
+	Bar.BackgroundColor3 = Color3.fromRGB(20, 12, 36)
+	Bar.BorderSizePixel = 0
+	Bar.ZIndex = 6
+	Bar.Parent = MainBody
+
+	attachCyberBorder(Bar, 1.4, idx * 60)
+
+	local InnerGlow = Instance.new("Frame")
+	InnerGlow.Size = UDim2.new(0, 3, 0.86, 0)
+	InnerGlow.Position = UDim2.new(0.5, -1.5, 0.07, 0)
+	InnerGlow.BackgroundColor3 = Color3.fromRGB(0, 200, 255)
+	InnerGlow.BackgroundTransparency = 0.1
+	InnerGlow.BorderSizePixel = 0
+	InnerGlow.ZIndex = 7
+	InnerGlow.Parent = Bar
+end
+
+CreateSideBar(Vector2.new(0, 0.5), UDim2.new(0, -7, 0.5, 0), 1)
+CreateSideBar(Vector2.new(1, 0.5), UDim2.new(1, 7, 0.5, 0), 2)
+
+local Header = Instance.new("Frame")
+Header.Size = UDim2.new(1, 0, 0, 26)
+Header.BackgroundColor3 = Color3.fromRGB(20, 12, 36)
+Header.BorderSizePixel = 0
+Header.ZIndex = 10
+Header.Parent = Main
+
+attachCyberBorder(Header, 1.5, 20)
+
+local Title = Instance.new("TextLabel")
+Title.Text = "ThanhPhuz Cyber"
+Title.Size = UDim2.new(0.60, 0, 1, 0)
+Title.Position = UDim2.new(0.03, 0, 0, 0)
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.BackgroundTransparency = 1
+Title.ZIndex = 12
+Title.Parent = Header
+styleCrispText(Title, 10, Color3.fromRGB(255, 255, 255), 1)
+
+local StatsText = Instance.new("TextLabel")
+StatsText.Text = "FPS: 60"
+StatsText.Size = UDim2.new(0.25, 0, 1, 0)
+StatsText.Position = UDim2.new(0.63, 0, 0, 0)
+StatsText.TextXAlignment = Enum.TextXAlignment.Right
+StatsText.BackgroundTransparency = 1
+StatsText.ZIndex = 12
+StatsText.Parent = Header
+styleCrispText(StatsText, 9, Color3.fromRGB(0, 220, 255), 0.9)
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 22, 0, 16)
+MinBtn.Position = UDim2.new(0.905, 0, 0.19, 0)
+MinBtn.BackgroundColor3 = Color3.fromRGB(36, 20, 64)
+MinBtn.Text = "[-]"
+MinBtn.BorderSizePixel = 0
+MinBtn.ZIndex = 13
+MinBtn.Parent = Header
+styleCrispText(MinBtn, 9, Color3.fromRGB(255, 255, 255), 0.9)
+attachCyberBorder(MinBtn, 1.1, 75)
+
+local ContentContainer = Instance.new("Frame")
+ContentContainer.Size = UDim2.new(1, 0, 1, 0)
+ContentContainer.BackgroundTransparency = 1
+ContentContainer.ClipsDescendants = true
+ContentContainer.ZIndex = 10
+ContentContainer.Parent = Main
+
+local SnowContainer = Instance.new("Frame")
+SnowContainer.Name = "SnowContainer"
+SnowContainer.Size = UDim2.new(1, 16, 1, -36)
+SnowContainer.Position = UDim2.new(0, -8, 0, 28)
+SnowContainer.BackgroundTransparency = 1
+SnowContainer.ClipsDescendants = true
+SnowContainer.ZIndex = 8
+SnowContainer.Parent = ContentContainer
+
+local snowflakes = {}
+for i = 1, 32 do
+	local sizePx = math.random(2, 4)
+	local flake = Instance.new("Frame")
+	flake.Size = UDim2.new(0, sizePx, 0, sizePx)
+	flake.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	flake.BackgroundTransparency = math.random(15, 45) / 100
+	flake.BorderSizePixel = 0
+	flake.ZIndex = 8
+	flake.Parent = SnowContainer
+	Instance.new("UICorner", flake).CornerRadius = UDim.new(1, 0)
+
+	local startX = math.random()
+	local startY = math.random()
+	flake.Position = UDim2.new(startX, 0, startY, 0)
+
+	table.insert(snowflakes, {
+		Flake = flake,
+		X = startX,
+		Y = startY,
+		SpeedY = 0.12 + math.random() * 0.22,
+		Drift = 0.015 + math.random() * 0.025,
+		Phase = math.random() * math.pi * 2,
+	})
+end
+
+local BodyGroup = Instance.new("Frame")
+BodyGroup.Size = UDim2.new(1, 0, 1, -40)
+BodyGroup.Position = UDim2.new(0, 0, 0, 30)
+BodyGroup.BackgroundTransparency = 1
+BodyGroup.ZIndex = 10
+BodyGroup.Parent = ContentContainer
+
+local Sidebar = Instance.new("Frame")
+Sidebar.Name = "Sidebar"
+Sidebar.Size = UDim2.new(0.215, 0, 0.88, 0)
+Sidebar.Position = UDim2.new(0.038, 0, 0.03, 0)
+Sidebar.BackgroundColor3 = Color3.fromRGB(14, 10, 28)
+Sidebar.BorderSizePixel = 0
+Sidebar.ZIndex = 10
+Sidebar.Parent = BodyGroup
+attachCyberBorder(Sidebar, 1.4, 110)
+
+local sidePad = Instance.new("UIPadding")
+sidePad.PaddingTop = UDim.new(0, 12)
+sidePad.PaddingBottom = UDim.new(0, 12)
+sidePad.PaddingLeft = UDim.new(0, 4)
+sidePad.PaddingRight = UDim.new(0, 4)
+sidePad.Parent = Sidebar
+
+local sideLayout = Instance.new("UIListLayout")
+sideLayout.FillDirection = Enum.FillDirection.Vertical
+sideLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+sideLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+sideLayout.Padding = UDim.new(0, 5)
+sideLayout.Parent = Sidebar
+
+local MainPanel = Instance.new("ScrollingFrame")
+MainPanel.Name = "MainPanel"
+MainPanel.Size = UDim2.new(0.705, 0, 0.88, 0)
+MainPanel.Position = UDim2.new(0.268, 0, 0.03, 0)
+MainPanel.BackgroundColor3 = Color3.fromRGB(14, 10, 28)
+MainPanel.BorderSizePixel = 0
+MainPanel.CanvasSize = UDim2.new(0, 0, 0, 0)
+MainPanel.AutomaticCanvasSize = Enum.AutomaticSize.Y
+MainPanel.ScrollBarThickness = 2
+MainPanel.ScrollBarImageColor3 = Color3.fromRGB(0, 200, 255)
+MainPanel.ZIndex = 10
+MainPanel.Parent = BodyGroup
+attachCyberBorder(MainPanel, 1.4, 160)
+
+local panelPad = Instance.new("UIPadding")
+panelPad.PaddingTop = UDim.new(0, 6)
+panelPad.PaddingBottom = UDim.new(0, 6)
+panelPad.PaddingLeft = UDim.new(0, 6)
+panelPad.PaddingRight = UDim.new(0, 6)
+panelPad.Parent = MainPanel
+
+local panelLayout = Instance.new("UIListLayout")
+panelLayout.FillDirection = Enum.FillDirection.Vertical
+panelLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+panelLayout.Padding = UDim.new(0, 6)
+panelLayout.Parent = MainPanel
+-- =========================================================
+-- PHẦN 3: TRANG NOKEY, GAME & T. PUHZ
+-- =========================================================
+local NokeyPage = Instance.new("Frame")
+NokeyPage.Name = "NokeyPage"
+NokeyPage.Size = UDim2.new(1, 0, 0, 252)
+NokeyPage.BackgroundTransparency = 1
+NokeyPage.Visible = true
+NokeyPage.ZIndex = 11
+NokeyPage.Parent = MainPanel
+
+local nokeyLayout = Instance.new("UIListLayout")
+nokeyLayout.FillDirection = Enum.FillDirection.Vertical
+nokeyLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+nokeyLayout.Padding = UDim.new(0, 6)
+nokeyLayout.Parent = NokeyPage
+
+local function runZenHubByIndex(idx)
+	local item = ZENHUB_SCRIPTS[idx]
+	if not item then return end
+	local ok, err = pcall(item.Code)
+	if ok then
+		print("Đang chạy:", item.Name)
+	else
+		warn("Lỗi khi chạy " .. item.Name .. ":", err)
+	end
+end
+
+local hubButtons = {}
+local function flashButton(btn, baseColor, activeColor)
+	for _, b in ipairs(hubButtons) do
+		if b and b.Parent then
+			b.BackgroundColor3 = baseColor
+		end
+	end
+	btn.BackgroundColor3 = activeColor or Color3.fromRGB(64, 24, 78)
+	task.delay(0.15, function()
+		if btn and btn.Parent then
+			btn.BackgroundColor3 = baseColor
+		end
+	end)
+end
+
+for idx = 1, 3 do
+	local entry = ZENHUB_SCRIPTS[idx]
+	local zenBtn = Instance.new("TextButton")
+	zenBtn.Name = "ZenHubBtn_" .. tostring(idx)
+	zenBtn.Size = UDim2.new(1, 0, 0, 42)
+	zenBtn.BackgroundColor3 = Color3.fromRGB(36, 22, 68)
+	zenBtn.Text = entry.Name
+	zenBtn.TextXAlignment = Enum.TextXAlignment.Center
+	zenBtn.BorderSizePixel = 0
+	zenBtn.ZIndex = 12
+	zenBtn.Parent = NokeyPage
+	Instance.new("UICorner", zenBtn).CornerRadius = UDim.new(0, 7)
+	styleCrispText(zenBtn, 11, Color3.fromRGB(0, 225, 255), 1)
+	attachCyberBorder(zenBtn, 1.4, idx * 55)
+	table.insert(hubButtons, zenBtn)
+
+	zenBtn.MouseButton1Click:Connect(function()
+		flashButton(zenBtn, Color3.fromRGB(36, 22, 68), Color3.fromRGB(64, 24, 78))
+		runZenHubByIndex(idx)
+	end)
+end
+
+local RedHubBtn = Instance.new("TextButton")
+RedHubBtn.Name = "RedHubZBtn"
+RedHubBtn.Size = UDim2.new(1, 0, 0, 42)
+RedHubBtn.BackgroundColor3 = Color3.fromRGB(44, 18, 56)
+RedHubBtn.Text = "redhubz"
+RedHubBtn.TextXAlignment = Enum.TextXAlignment.Center
+RedHubBtn.BorderSizePixel = 0
+RedHubBtn.ZIndex = 12
+RedHubBtn.Parent = NokeyPage
+Instance.new("UICorner", RedHubBtn).CornerRadius = UDim.new(0, 7)
+styleCrispText(RedHubBtn, 11, Color3.fromRGB(0, 225, 255), 1)
+attachCyberBorder(RedHubBtn, 1.5, 210)
+table.insert(hubButtons, RedHubBtn)
+
+RedHubBtn.MouseButton1Click:Connect(function()
+	flashButton(RedHubBtn, Color3.fromRGB(44, 18, 56), Color3.fromRGB(64, 24, 78))
+	runRedHubZ()
+end)
+
+local AstralHubBtn = Instance.new("TextButton")
+AstralHubBtn.Name = "AstralHubBtn"
+AstralHubBtn.Size = UDim2.new(1, 0, 0, 42)
+AstralHubBtn.BackgroundColor3 = Color3.fromRGB(28, 22, 64)
+AstralHubBtn.Text = "AstralHub"
+AstralHubBtn.TextXAlignment = Enum.TextXAlignment.Center
+AstralHubBtn.BorderSizePixel = 0
+AstralHubBtn.ZIndex = 12
+AstralHubBtn.Parent = NokeyPage
+Instance.new("UICorner", AstralHubBtn).CornerRadius = UDim.new(0, 7)
+styleCrispText(AstralHubBtn, 11, Color3.fromRGB(0, 225, 255), 1)
+attachCyberBorder(AstralHubBtn, 1.5, 255)
+table.insert(hubButtons, AstralHubBtn)
+
+AstralHubBtn.MouseButton1Click:Connect(function()
+	flashButton(AstralHubBtn, Color3.fromRGB(28, 22, 64), Color3.fromRGB(64, 24, 78))
+	runAstralHub()
+end)
+
+local GamePage = Instance.new("Frame")
+GamePage.Name = "GamePage"
+GamePage.Size = UDim2.new(1, 0, 0, 140)
+GamePage.BackgroundTransparency = 1
+GamePage.Visible = false
+GamePage.ZIndex = 11
+GamePage.Parent = MainPanel
+
+local gameLayout = Instance.new("UIListLayout")
+gameLayout.FillDirection = Enum.FillDirection.Vertical
+gameLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+gameLayout.Padding = UDim.new(0, 6)
+gameLayout.Parent = GamePage
+
+local HoHoHubBtn = Instance.new("TextButton")
+HoHoHubBtn.Name = "HoHoHubBtn"
+HoHoHubBtn.Size = UDim2.new(1, 0, 0, 44)
+HoHoHubBtn.BackgroundColor3 = Color3.fromRGB(36, 22, 68)
+HoHoHubBtn.Text = "HoHoHub"
+HoHoHubBtn.TextXAlignment = Enum.TextXAlignment.Center
+HoHoHubBtn.BorderSizePixel = 0
+HoHoHubBtn.ZIndex = 12
+HoHoHubBtn.Parent = GamePage
+Instance.new("UICorner", HoHoHubBtn).CornerRadius = UDim.new(0, 7)
+styleCrispText(HoHoHubBtn, 11, Color3.fromRGB(0, 225, 255), 1)
+attachCyberBorder(HoHoHubBtn, 1.5, 145)
+table.insert(hubButtons, HoHoHubBtn)
+
+HoHoHubBtn.MouseButton1Click:Connect(function()
+	flashButton(HoHoHubBtn, Color3.fromRGB(36, 22, 68), Color3.fromRGB(64, 24, 78))
+	runHoHoHub()
+end)
+
+local TPuhzPage = Instance.new("Frame")
+TPuhzPage.Name = "TPuhzPage"
+TPuhzPage.Size = UDim2.new(1, 0, 0, 980)
+TPuhzPage.BackgroundTransparency = 1
+TPuhzPage.Visible = false
+TPuhzPage.ZIndex = 11
+TPuhzPage.Parent = MainPanel
+
+local Toggles = {}
+local OriginalHitboxSizes = {}
+local OriginalMaterials = {}
+local InputData = { Targets = "", Teamers = "" }
+local HitboxSizeValue = 12
+local FOVRadiusValue = 160
+local PulseStrokes = {}
+
+local function AddSectionHeader(parent, titleText, yPos)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(0.96, 0, 0, 18)
+	lbl.Position = UDim2.new(0.02, 0, 0, yPos)
+	lbl.BackgroundColor3 = Color3.fromRGB(28, 18, 54)
+	lbl.BorderSizePixel = 0
+	lbl.Text = titleText
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.ZIndex = 12
+	lbl.Parent = parent
+	Instance.new("UICorner", lbl).CornerRadius = UDim.new(0, 5)
+	styleCrispText(lbl, 9, Color3.fromRGB(0, 225, 255), 0.9)
+end
+
+local function AddToggle(page, name, key, yPos, callback)
+	Toggles[key] = false
+	local OptFrame = Instance.new("Frame")
+	OptFrame.Size = UDim2.new(0.96, 0, 0, 24)
+	OptFrame.Position = UDim2.new(0.02, 0, 0, yPos)
+	OptFrame.BackgroundColor3 = Color3.fromRGB(22, 16, 42)
+	OptFrame.BorderSizePixel = 0
+	OptFrame.ZIndex = 12
+	OptFrame.Parent = page
+	Instance.new("UICorner", OptFrame).CornerRadius = UDim.new(0, 5)
+
+	local OptText = Instance.new("TextLabel")
+	OptText.Text = name
+	OptText.Size = UDim2.new(0.70, 0, 1, 0)
+	OptText.Position = UDim2.new(0.03, 0, 0, 0)
+	OptText.TextXAlignment = Enum.TextXAlignment.Left
+	OptText.BackgroundTransparency = 1
+	OptText.ZIndex = 13
+	OptText.Parent = OptFrame
+	styleCrispText(OptText, 9, Color3.fromRGB(255, 255, 255), 0.8)
+
+	local Switch = Instance.new("Frame")
+	Switch.Size = UDim2.new(0, 34, 0, 15)
+	Switch.Position = UDim2.new(0.75, 0, 0.18, 0)
+	Switch.BackgroundColor3 = Color3.fromRGB(45, 30, 70)
+	Switch.BorderSizePixel = 0
+	Switch.ZIndex = 13
+	Switch.Parent = OptFrame
+	Instance.new("UICorner", Switch).CornerRadius = UDim.new(0, 4)
+
+	local StateText = Instance.new("TextLabel")
+	StateText.Text = "OFF"
+	StateText.Size = UDim2.new(1, 0, 1, 0)
+	StateText.BackgroundTransparency = 1
+	StateText.ZIndex = 14
+	StateText.Parent = Switch
+	styleCrispText(StateText, 8, Color3.fromRGB(220, 220, 240), 0.7)
+
+	local ClickBtn = Instance.new("TextButton")
+	ClickBtn.Size = UDim2.new(1, 0, 1, 0)
+	ClickBtn.BackgroundTransparency = 1
+	ClickBtn.Text = ""
+	ClickBtn.ZIndex = 15
+	ClickBtn.Parent = Switch
+
+	ClickBtn.MouseButton1Click:Connect(function()
+		Toggles[key] = not Toggles[key]
+		if Toggles[key] then
+			StateText.Text = "ON"
+			StateText.TextColor3 = Color3.fromRGB(0, 0, 0)
+			Switch.BackgroundColor3 = Color3.fromRGB(0, 225, 255)
+		else
+			StateText.Text = "OFF"
+			StateText.TextColor3 = Color3.fromRGB(220, 220, 240)
+			Switch.BackgroundColor3 = Color3.fromRGB(45, 30, 70)
+		end
+		if callback then
+			callback(Toggles[key])
+		end
+	end)
+end
+
+local function AddPulseInput(page, labelTitle, dataKey, yPos)
+	local Label = Instance.new("TextLabel")
+	Label.Text = ">> " .. labelTitle
+	Label.Size = UDim2.new(0.96, 0, 0, 15)
+	Label.Position = UDim2.new(0.02, 0, 0, yPos)
+	Label.BackgroundTransparency = 1
+	Label.ZIndex = 12
+	Label.TextXAlignment = Enum.TextXAlignment.Left
+	Label.Parent = page
+	styleCrispText(Label, 9, Color3.fromRGB(0, 225, 255), 0.8)
+
+	local TextBox = Instance.new("TextBox")
+	TextBox.Size = UDim2.new(0.96, 0, 0, 24)
+	TextBox.Position = UDim2.new(0.02, 0, 0, yPos + 15)
+	TextBox.BackgroundColor3 = Color3.fromRGB(24, 18, 50)
+	TextBox.PlaceholderText = "..."
+	TextBox.Text = ""
+	TextBox.ClearTextOnFocus = false
+	TextBox.BorderSizePixel = 0
+	TextBox.ZIndex = 12
+	TextBox.Parent = page
+	Instance.new("UICorner", TextBox).CornerRadius = UDim.new(0, 5)
+	styleCrispText(TextBox, 9, Color3.fromRGB(255, 255, 255), 0.8)
+
+	local Stroke = attachCyberBorder(TextBox, 1.1, 40)
+	table.insert(PulseStrokes, Stroke)
+
+	TextBox:GetPropertyChangedSignal("Text"):Connect(function()
+		InputData[dataKey] = TextBox.Text
+	end)
+end
+
+local function AddSlider(page, labelTitle, minVal, maxVal, defaultVal, yPos, callback)
+	local Label = Instance.new("TextLabel")
+	Label.Text = ">> " .. labelTitle .. ": " .. tostring(defaultVal)
+	Label.Size = UDim2.new(0.96, 0, 0, 15)
+	Label.Position = UDim2.new(0.02, 0, 0, yPos)
+	Label.BackgroundTransparency = 1
+	Label.ZIndex = 12
+	Label.TextXAlignment = Enum.TextXAlignment.Left
+	Label.Parent = page
+	styleCrispText(Label, 9, Color3.fromRGB(0, 225, 255), 0.8)
+
+	local SliderBg = Instance.new("Frame")
+	SliderBg.Size = UDim2.new(0.96, 0, 0, 16)
+	SliderBg.Position = UDim2.new(0.02, 0, 0, yPos + 15)
+	SliderBg.BackgroundColor3 = Color3.fromRGB(24, 18, 50)
+	SliderBg.BorderSizePixel = 0
+	SliderBg.ZIndex = 12
+	SliderBg.Parent = page
+	Instance.new("UICorner", SliderBg).CornerRadius = UDim.new(0, 5)
+	attachCyberBorder(SliderBg, 1.1, 90)
+
+	local SliderFill = Instance.new("Frame")
+	local initScale = math.clamp((defaultVal - minVal) / (maxVal - minVal), 0, 1)
+	SliderFill.Size = UDim2.new(initScale, 0, 1, 0)
+	SliderFill.BackgroundColor3 = Color3.fromRGB(0, 225, 255)
+	SliderFill.BackgroundTransparency = 0.35
+	SliderFill.BorderSizePixel = 0
+	SliderFill.ZIndex = 13
+	SliderFill.Parent = SliderBg
+	Instance.new("UICorner", SliderFill).CornerRadius = UDim.new(0, 5)
+
+	local SliderButton = Instance.new("TextButton")
+	SliderButton.Size = UDim2.new(1, 0, 1, 0)
+	SliderButton.BackgroundTransparency = 1
+	SliderButton.Text = ""
+	SliderButton.ZIndex = 14
+	SliderButton.Parent = SliderBg
+
+	local dragging = false
+	SliderButton.MouseButton1Down:Connect(function()
+		dragging = true
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local pos = math.clamp((input.Position.X - SliderBg.AbsolutePosition.X) / math.max(1, SliderBg.AbsoluteSize.X), 0, 1)
+			SliderFill.Size = UDim2.new(pos, 0, 1, 0)
+			local currentVal = math.floor(minVal + ((maxVal - minVal) * pos))
+			Label.Text = ">> " .. labelTitle .. ": " .. tostring(currentVal)
+			if callback then
+				callback(currentVal)
+			end
+		end
+	end)
+end
+
+local function CheckPlayerMatch(plr, inputString)
+	if not inputString or inputString == "" then return false end
+	local username = string.lower(plr.Name)
+	local displayName = string.lower(plr.DisplayName)
+	for name in string.gmatch(inputString, "[^,%s]+") do
+		local targetName = string.lower(name)
+		if string.find(username, targetName) or string.find(displayName, targetName) then
+			return true
+		end
+	end
+	return false
+end
+
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Color = Color3.fromRGB(0, 255, 255)
+FOVCircle.Thickness = 2
+FOVCircle.Radius = FOVRadiusValue
+FOVCircle.Visible = false
+
+AddSectionHeader(TPuhzPage, "SYS // COMBAT", 4)
+AddToggle(TPuhzPage, "AIMBOT LOCK", "Aimbot", 26)
+AddPulseInput(TPuhzPage, "CUSTOM TARGETS", "Targets", 54)
+AddPulseInput(TPuhzPage, "CUSTOM TEAMERS", "Teamers", 98)
+AddToggle(TPuhzPage, "HITBOX EXTENDER", "Hitbox", 142, function(state)
+	if not state then
+		for _, plr in pairs(Players:GetPlayers()) do
+			if plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") and OriginalHitboxSizes[plr] then
+				plr.Character.HumanoidRootPart.Size = OriginalHitboxSizes[plr]
+				plr.Character.HumanoidRootPart.Transparency = 1
+			end
+		end
+	end
+end)
+AddToggle(TPuhzPage, "AUTO CLICKER", "AutoClick", 170)
+AddSlider(TPuhzPage, "HITBOX SIZE", 2, 50, 12, 198, function(val)
+	HitboxSizeValue = val
+end)
+AddToggle(TPuhzPage, "TOUCH TELEPORT (DOUBLE CLICK)", "TouchTeleport", 236)
+
+AddSectionHeader(TPuhzPage, "NET // VISUAL", 266)
+AddToggle(TPuhzPage, "BOX ESP (RECTANGLE)", "BOXESP", 288)
+AddToggle(TPuhzPage, "HEALTH ESP (GREEN)", "HealthESP", 316)
+AddToggle(TPuhzPage, "NAME & DIST", "NameESP", 344)
+AddToggle(TPuhzPage, "SKELETON ESP", "SkeletonESP", 372)
+AddToggle(TPuhzPage, "FOV CIRCLE", "FOV", 400, function(state)
+	FOVCircle.Visible = state
+end)
+AddSlider(TPuhzPage, "FOV RADIUS SIZE", 50, 500, 160, 428, function(val)
+	FOVRadiusValue = val
+	FOVCircle.Radius = val
+end)
+
+AddSectionHeader(TPuhzPage, "DATA // MOVE", 468)
+local FlyVelocity, FlyGyro = nil, nil
+AddToggle(TPuhzPage, "FLY MODE (MOBILE)", "Fly", 490, function(state)
+	local char = LocalPlayer.Character
+	if state and char and char:FindFirstChild("HumanoidRootPart") then
+		local hrp = char.HumanoidRootPart
+		FlyVelocity = Instance.new("BodyVelocity")
+		FlyVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+		FlyVelocity.Velocity = Vector3.zero
+		FlyVelocity.Parent = hrp
+
+		FlyGyro = Instance.new("BodyGyro")
+		FlyGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+		FlyGyro.CFrame = hrp.CFrame
+		FlyGyro.Parent = hrp
+	else
+		if FlyVelocity then FlyVelocity:Destroy() FlyVelocity = nil end
+		if FlyGyro then FlyGyro:Destroy() FlyGyro = nil end
+	end
+end)
+AddToggle(TPuhzPage, "NOCLIP (WALL)", "Noclip", 518)
+AddToggle(TPuhzPage, "ULTRA SPEED HACK", "Speed", 546)
+AddToggle(TPuhzPage, "INFINITE JUMP", "InfJump", 574)
+AddToggle(TPuhzPage, "BUNNY HOP (BHOP)", "Bhop", 602)
+AddToggle(TPuhzPage, "CFRAME SPEED TELEPORT", "CFrameSpeed", 630)
+AddToggle(TPuhzPage, "ANTI-FLING / STABILIZER", "AntiFling", 658)
+AddToggle(TPuhzPage, "WALL CLIMB (SPIDER)", "Spider", 686)
+AddToggle(TPuhzPage, "LOW GRAVITY (ZERO-G)", "LowGrav", 714)
+AddSlider(TPuhzPage, "HIGH JUMP POWER", 50, 350, 50, 742, function(val)
+	if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+		LocalPlayer.Character.Humanoid.JumpPower = val
+	end
+end)
+
+AddSectionHeader(TPuhzPage, "CORE // SYS", 782)
+AddToggle(TPuhzPage, "FPS BOOSTER", "FPSBoost", 804, function(state)
+	if state then
+		Lighting.GlobalShadows = false
+		for _, v in pairs(Workspace:GetDescendants()) do
+			if v:IsA("BasePart") and LocalPlayer.Character and not v:IsDescendantOf(LocalPlayer.Character) then
+				if not OriginalMaterials[v] then
+					OriginalMaterials[v] = v.Material
+				end
+				v.Material = Enum.Material.SmoothPlastic
+			end
+		end
+	else
+		Lighting.GlobalShadows = true
+		for v, mat in pairs(OriginalMaterials) do
+			if v and v.Parent then
+				v.Material = mat
+			end
+		end
+		OriginalMaterials = {}
+	end
+end)
+AddToggle(TPuhzPage, "FULLBRIGHT (NO DARK)", "Fullbright", 832, function(state)
+	if state then
+		Lighting.Brightness = 2
+		Lighting.ClockTime = 14
+		Lighting.GlobalShadows = false
+		Lighting.OutdoorAmbient = Color3.fromRGB(180, 180, 180)
+	else
+		Lighting.Brightness = 1
+		Lighting.ClockTime = 12
+		Lighting.GlobalShadows = true
+		Lighting.OutdoorAmbient = Color3.fromRGB(70, 70, 70)
+	end
+end)
+AddToggle(TPuhzPage, "ANTI-AFK (NO KICK)", "AntiAFK", 860, function(state)
+	if state then
+		LocalPlayer.Idled:Connect(function()
+			if Toggles.AntiAFK then
+				VirtualUser:Button2Down(Vector2.new(0, 0), Camera.CFrame)
+				task.wait(1)
+				VirtualUser:Button2Up(Vector2.new(0, 0), Camera.CFrame)
+			end
+		end)
+	end
+end)
+AddToggle(TPuhzPage, "LOW GRAPHICS QUALITY", "LowGraphics", 888, function(state)
+	pcall(function()
+		settings().Rendering.QualityLevel = state and Enum.QualityLevel.Level01 or Enum.QualityLevel.Automatic
+	end)
+end)
+
+local HopBtn = Instance.new("TextButton")
+HopBtn.Size = UDim2.new(0.96, 0, 0, 24)
+HopBtn.Position = UDim2.new(0.02, 0, 0, 916)
+HopBtn.BackgroundColor3 = Color3.fromRGB(24, 32, 64)
+HopBtn.Text = ">> SERVER HOP"
+HopBtn.BorderSizePixel = 0
+HopBtn.ZIndex = 12
+HopBtn.Parent = TPuhzPage
+Instance.new("UICorner", HopBtn).CornerRadius = UDim.new(0, 5)
+styleCrispText(HopBtn, 9, Color3.fromRGB(220, 240, 255), 0.9)
+attachCyberBorder(HopBtn, 1.2, 130)
+
+HopBtn.MouseButton1Click:Connect(function()
+	pcall(function()
+		local servers = {}
+		local req = HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/public?sortOrder=Asc&limit=100"))
+		if req and req.data then
+			for _, s in pairs(req.data) do
+				if s.playing < s.maxPlayers and s.id ~= game.JobId then
+					table.insert(servers, s.id)
+				end
+			end
+		end
+		if #servers > 0 then
+			TeleportService:TeleportToPlaceInstance(game.PlaceId, servers[math.random(1, #servers)], LocalPlayer)
+		end
+	end)
+end)
+
+AddToggle(TPuhzPage, "HIDE OTHER PLAYERS", "NoRenderPlayers", 944, function(state)
+	for _, plr in pairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			for _, part in pairs(plr.Character:GetDescendants()) do
+				if part:IsA("BasePart") or part:IsA("Decal") then
+					part.LocalTransparencyModifier = state and 1 or 0
+				end
+			end
+		end
+	end
+end)
+
+local sideItems = { "Nokey", "Game", "T. Puhz" }
+local itemCount = #sideItems
+local totalSideGap = (itemCount - 1) * 5
+local sideButtons = {}
+
+for i, labelName in ipairs(sideItems) do
+	local btn = Instance.new("TextButton")
+	btn.Name = "Btn_" .. tostring(i)
+	btn.Size = UDim2.new(1, 0, 1 / itemCount, -totalSideGap / itemCount)
+	btn.BackgroundColor3 = (labelName == "Nokey") and Color3.fromRGB(42, 34, 84) or Color3.fromRGB(22, 16, 42)
+	btn.Text = labelName
+	btn.BorderSizePixel = 0
+	btn.ZIndex = 11
+	btn.Parent = Sidebar
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+
+	styleCrispText(btn, 9, Color3.fromRGB(255, 255, 255), 0.9)
+	attachCyberBorder(btn, 1.2, i * 65)
+	sideButtons[labelName] = btn
+
+	btn.MouseButton1Click:Connect(function()
+		for _, otherBtn in pairs(sideButtons) do
+			otherBtn.BackgroundColor3 = Color3.fromRGB(22, 16, 42)
+		end
+		btn.BackgroundColor3 = Color3.fromRGB(42, 34, 84)
+
+		NokeyPage.Visible = (labelName == "Nokey")
+		GamePage.Visible = (labelName == "Game")
+		TPuhzPage.Visible = (labelName == "T. Puhz")
+	end)
+end
+-- =========================================================
+-- PHẦN 4: SỰ KIỆN KEY, VÒNG LẶP XỬ LÝ & THU NHỎ
+-- =========================================================
+CheckKeyBtn.MouseButton1Click:Connect(function()
+	local ok, msg = redeemKey(KeyBox.Text)
+	if ok then
+		KeyStatusNote.Text = msg
+		KeyStatusNote.TextColor3 = Color3.fromRGB(80, 255, 160)
+		task.wait(0.15)
+		KeyWindow.Visible = false
+		Main.Visible = true
+	else
+		KeyStatusNote.Text = msg
+		KeyStatusNote.TextColor3 = Color3.fromRGB(255, 80, 95)
+	end
+end)
+
+local lastClickTick = 0
+local CLICK_THRESHOLD = 0.35
+
+local function isPlayerStationary()
+	local char = LocalPlayer.Character
+	if not char then return false end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hrp then return false end
+	return hrp.AssemblyLinearVelocity.Magnitude < 1
+end
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if Toggles.TouchTeleport and not processed and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+		local currentTick = tick()
+		if (currentTick - lastClickTick) <= CLICK_THRESHOLD then
+			if isPlayerStationary() then
+				pcall(function()
+					local char = LocalPlayer.Character
+					if char and char:FindFirstChild("HumanoidRootPart") then
+						local viewportCenter = Camera.ViewportSize / 2
+						local unitRay = Camera:ViewportPointToRay(viewportCenter.X, viewportCenter.Y)
+						local raycastParams = RaycastParams.new()
+						raycastParams.FilterDescendantsInstances = { char }
+						raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+						local raycastResult = Workspace:Raycast(unitRay.Origin, unitRay.Direction * 1500, raycastParams)
+						if raycastResult then
+							char.HumanoidRootPart.CFrame = CFrame.new(raycastResult.Position + Vector3.new(0, 3, 0))
+						end
+					end
+				end)
+			end
+		end
+		lastClickTick = currentTick
+	end
+end)
+
+local SkeletonDrawings = {}
+local function CreateSkeletonLines()
+	local lines = {
+		HeadToNeck = Drawing.new("Line"),
+		NeckToSpine = Drawing.new("Line"),
+		LeftShoulder = Drawing.new("Line"),
+		LeftArm = Drawing.new("Line"),
+		RightShoulder = Drawing.new("Line"),
+		RightArm = Drawing.new("Line"),
+		SpineToHip = Drawing.new("Line"),
+		LeftHip = Drawing.new("Line"),
+		LeftLeg = Drawing.new("Line"),
+		RightHip = Drawing.new("Line"),
+		RightLeg = Drawing.new("Line"),
+	}
+	for _, line in pairs(lines) do
+		line.Visible = false
+		line.Color = Color3.fromRGB(255, 0, 255)
+		line.Thickness = 1.5
+	end
+	return lines
+end
+
+local spinAngle = 0
+local elapsed = 0
+local emaFps = 60
+local fpsUpdateTimer = 0
+local keyCheckTimer = 0
+
+RunService.RenderStepped:Connect(function(dt)
+	local safeDt = math.clamp(dt, 1 / 360, 0.5)
+	elapsed += safeDt
+	keyCheckTimer += safeDt
+
+	if keyCheckTimer >= 0.5 then
+		keyCheckTimer = 0
+		if isAdminBypass then
+			BottomStatusLabel.Text = "Admin (@btptestgame): Không cần key"
+		else
+			local rem = getRemainingKeyTime()
+			if rem > 0 then
+				BottomStatusLabel.Text = "Key còn: " .. formatDuration(rem)
+			else
+				BottomStatusLabel.Text = "Key đã hết hạn"
+				if Main.Visible then
+					Main.Visible = false
+					KeyWindow.Visible = true
+					KeyStatusNote.Text = "Key hết hạn! Nhập key mới"
+					KeyStatusNote.TextColor3 = Color3.fromRGB(255, 80, 95)
+				end
+			end
+		end
+	end
+
+	if Main.Visible then
+		local instantFps = 1 / safeDt
+		local alpha = math.clamp(safeDt * 8, 0.05, 1)
+		emaFps = emaFps + (instantFps - emaFps) * alpha
+
+		fpsUpdateTimer += safeDt
+		if fpsUpdateTimer >= 0.1 then
+			fpsUpdateTimer = 0
+			StatsText.Text = "FPS: " .. tostring(math.floor(emaFps + 0.5))
+		end
+	end
+
+	spinAngle = (spinAngle + safeDt * 135) % 360
+	for _, entry in ipairs(animatedGradients) do
+		entry.Gradient.Rotation = (spinAngle + entry.Offset) % 360
+	end
+
+	local pulse = math.sin(elapsed * 2.2)
+	for idx, aura in ipairs(auraLayers) do
+		if aura.Holder.Parent and aura.Holder.Parent.Visible and aura.Holder.Visible then
+			local extra = pulse * (idx * 0.25)
+			local s = math.max(0, aura.BaseSpread + extra)
+			aura.Frame.Size = UDim2.new(1, s * 2, 1, s * 2)
+			aura.Frame.BackgroundTransparency = math.clamp(aura.BaseTrans - pulse * 0.012, 0.84, 0.995)
+		end
+	end
+
+	if Main.Visible and SnowContainer.Visible then
+		for _, item in ipairs(snowflakes) do
+			item.Y += item.SpeedY * safeDt
+			if item.Y > 1.03 then
+				item.Y = -0.03
+				item.X = math.random()
+			end
+			local swayX = item.X + math.sin(elapsed * 1.8 + item.Phase) * item.Drift
+			item.Flake.Position = UDim2.new(swayX, 0, item.Y, 0)
+		end
+	end
+
+	FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+
+	if Toggles.Fly and FlyVelocity and FlyGyro and hrp then
+		FlyGyro.CFrame = Camera.CFrame
+		FlyVelocity.Velocity = Camera.CFrame.LookVector * 80
+	end
+
+	if Toggles.Speed and hum and hrp and hum.MoveDirection.Magnitude > 0 then
+		hrp.CFrame = hrp.CFrame + (hum.MoveDirection * 1.2)
+	end
+
+	if Toggles.CFrameSpeed and hum and hrp and hum.MoveDirection.Magnitude > 0 then
+		hrp.CFrame = hrp.CFrame + (hum.MoveDirection * 0.8)
+	end
+
+	if Toggles.Bhop and hum and hum.FloorMaterial == Enum.Material.Air and hum.MoveDirection.Magnitude > 0 then
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+
+	pcall(function()
+		Workspace.Gravity = Toggles.LowGrav and 30 or 196.2
+	end)
+
+	if Toggles.AntiFling and char then
+		for _, part in pairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.RotVelocity = Vector3.zero
+			end
+		end
+	end
+
+	if Toggles.Spider and hrp and char then
+		local ray = Ray.new(hrp.Position, hrp.CFrame.LookVector * 2)
+		local hit, _ = Workspace:FindPartOnRayWithIgnoreList(ray, { char })
+		if hit then
+			hrp.Velocity = Vector3.new(hrp.Velocity.X, 35, hrp.Velocity.Z)
+		end
+	end
+
+	if Toggles.Noclip and char then
+		for _, part in pairs(char:GetDescendants()) do
+			if part:IsA("BasePart") then
+				part.CanCollide = false
+			end
+		end
+	end
+
+	if Toggles.NoRenderPlayers then
+		for _, plr in pairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer and plr.Character then
+				for _, part in pairs(plr.Character:GetDescendants()) do
+					if part:IsA("BasePart") or part:IsA("Decal") then
+						part.LocalTransparencyModifier = 1
+					end
+				end
+			end
+		end
+	end
+
+	if Toggles.Aimbot and hrp then
+		local BestTarget = nil
+		local MinDist = math.huge
+		for _, plr in pairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer and plr.Character then
+				local tHum = plr.Character:FindFirstChildOfClass("Humanoid")
+				local aimPart = plr.Character:FindFirstChild("Neck") or plr.Character:FindFirstChild("Head")
+				if tHum and tHum.Health > 0 and aimPart then
+					local isTeamer = CheckPlayerMatch(plr, InputData.Teamers)
+					if not isTeamer and LocalPlayer.Team and plr.Team and LocalPlayer.Team == plr.Team then
+						isTeamer = true
+					end
+					local isTargetValid = (InputData.Targets == "") or CheckPlayerMatch(plr, InputData.Targets)
+					if not isTeamer and isTargetValid then
+						local pos, onScreen = Camera:WorldToViewportPoint(aimPart.Position)
+						if onScreen then
+							local screenDist = (Vector2.new(pos.X, pos.Y) - Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)).Magnitude
+							local withinFOV = (not FOVCircle.Visible) or (screenDist <= FOVCircle.Radius)
+							if withinFOV and screenDist < MinDist then
+								MinDist = screenDist
+								BestTarget = aimPart
+							end
+						end
+					end
+				end
+			end
+		end
+		if BestTarget then
+			Camera.CFrame = CFrame.new(Camera.CFrame.Position, BestTarget.Position)
+		end
+	end
+
+	for _, plr in pairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local tChar = plr.Character
+			local tHrp = tChar:FindFirstChild("HumanoidRootPart")
+			local tHead = tChar:FindFirstChild("Head")
+			local tHum = tChar:FindFirstChildOfClass("Humanoid")
+			local upperTorso = tChar:FindFirstChild("UpperTorso") or tChar:FindFirstChild("LowerTorso") or tChar:FindFirstChild("Torso")
+
+			if tHrp then
+				if not OriginalHitboxSizes[plr] then
+					OriginalHitboxSizes[plr] = tHrp.Size
+				end
+				local isTeamer = CheckPlayerMatch(plr, InputData.Teamers)
+				if not isTeamer and LocalPlayer.Team and plr.Team and LocalPlayer.Team == plr.Team then
+					isTeamer = true
+				end
+				if Toggles.Hitbox and tHum and tHum.Health > 0 and not isTeamer then
+					tHrp.Size = Vector3.new(HitboxSizeValue, HitboxSizeValue, HitboxSizeValue)
+					tHrp.Transparency = 0.7
+					tHrp.CanCollide = false
+				else
+					if OriginalHitboxSizes[plr] then
+						tHrp.Size = OriginalHitboxSizes[plr]
+					end
+					tHrp.Transparency = 1
+				end
+			end
+
+			if Toggles.BOXESP and tHrp and tHum and tHum.Health > 0 then
+				if not tChar:FindFirstChild("CyberBoxOnly") then
+					local hl = Instance.new("Highlight")
+					hl.Name = "CyberBoxOnly"
+					hl.FillTransparency = 1
+					hl.OutlineColor = Color3.fromRGB(0, 255, 255)
+					hl.OutlineTransparency = 0
+					hl.Parent = tChar
+				end
+			elseif tChar:FindFirstChild("CyberBoxOnly") then
+				tChar.CyberBoxOnly:Destroy()
+			end
+
+			local showInfo = Toggles.HealthESP or Toggles.NameESP
+			if showInfo and tHead and tHrp and tHum and tHum.Health > 0 then
+				if not tHead:FindFirstChild("CyberInfoTag") then
+					local bb = Instance.new("BillboardGui")
+					bb.Name = "CyberInfoTag"
+					bb.Size = UDim2.new(0, 160, 0, 44)
+					bb.AlwaysOnTop = true
+					bb.StudsOffset = Vector3.new(0, 2.8, 0)
+					bb.Parent = tHead
+
+					local nameLbl = Instance.new("TextLabel")
+					nameLbl.Name = "NameLabel"
+					nameLbl.Size = UDim2.new(1, 0, 0.5, 0)
+					nameLbl.BackgroundTransparency = 1
+					nameLbl.Parent = bb
+					styleCrispText(nameLbl, 10, Color3.fromRGB(255, 255, 0), 0.9)
+
+					local hpLbl = Instance.new("TextLabel")
+					hpLbl.Name = "HpLabel"
+					hpLbl.Size = UDim2.new(1, 0, 0.5, 0)
+					hpLbl.Position = UDim2.new(0, 0, 0.5, 0)
+					hpLbl.BackgroundTransparency = 1
+					hpLbl.Parent = bb
+					styleCrispText(hpLbl, 10, Color3.fromRGB(0, 255, 100), 0.9)
+				end
+
+				local nameLbl = tHead.CyberInfoTag:FindFirstChild("NameLabel")
+				local hpLbl = tHead.CyberInfoTag:FindFirstChild("HpLabel")
+				if nameLbl and hpLbl and hrp then
+					local dist = math.floor((tHrp.Position - hrp.Position).Magnitude)
+					local hp = math.floor(tHum.Health)
+					nameLbl.Visible = Toggles.NameESP == true
+					nameLbl.Text = "[" .. plr.Name .. " | " .. tostring(dist) .. "m]"
+					hpLbl.Visible = Toggles.HealthESP == true
+					hpLbl.Text = "HP: " .. tostring(hp)
+				end
+			elseif tHead and tHead:FindFirstChild("CyberInfoTag") then
+				tHead.CyberInfoTag:Destroy()
+			end
+
+			if Toggles.SkeletonESP and tHead and upperTorso and tHum and tHum.Health > 0 then
+				if not SkeletonDrawings[plr] then
+					SkeletonDrawings[plr] = CreateSkeletonLines()
+				end
+				local sk = SkeletonDrawings[plr]
+				local headPos, headOn = Camera:WorldToViewportPoint(tHead.Position)
+				local torsoPos, torsoOn = Camera:WorldToViewportPoint(upperTorso.Position)
+				if headOn and torsoOn then
+					sk.HeadToNeck.From = Vector2.new(headPos.X, headPos.Y)
+					sk.HeadToNeck.To = Vector2.new(torsoPos.X, torsoPos.Y)
+					sk.HeadToNeck.Visible = true
+				else
+					sk.HeadToNeck.Visible = false
+				end
+
+				if tHrp then
+					local hipPos, hipOn = Camera:WorldToViewportPoint(tHrp.Position)
+					if torsoOn and hipOn then
+						sk.SpineToHip.From = Vector2.new(torsoPos.X, torsoPos.Y)
+						sk.SpineToHip.To = Vector2.new(hipPos.X, hipPos.Y)
+						sk.SpineToHip.Visible = true
+					else
+						sk.SpineToHip.Visible = false
+					end
+				end
+			elseif SkeletonDrawings[plr] then
+				for _, line in pairs(SkeletonDrawings[plr]) do
+					line.Visible = false
+				end
+			end
+		end
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(plr)
+	if SkeletonDrawings[plr] then
+		for _, line in pairs(SkeletonDrawings[plr]) do
+			line:Remove()
+		end
+		SkeletonDrawings[plr] = nil
+	end
+end)
+
+task.spawn(function()
+	while task.wait(0.1) do
+		if Toggles.AutoClick then
+			pcall(function()
+				if type(mouse1click) == "function" then
+					mouse1click()
+				end
+			end)
+		end
+	end
+end)
+
+UserInputService.JumpRequest:Connect(function()
+	if Toggles.InfJump and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+		LocalPlayer.Character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	end
+end)
+
+local isMinimized = false
+MinBtn.MouseButton1Click:Connect(function()
+	isMinimized = not isMinimized
+	ContentContainer.Visible = not isMinimized
+	MainBody.Visible = not isMinimized
+	MainAura.Visible = not isMinimized
+	if isMinimized then
+		Main.Size = UDim2.new(0, 276, 0, 26)
+		Main.Position = UDim2.new(0.5, -138, 0, 10)
+		MinBtn.Text = "[+]"
+	else
+		Main.Size = UDim2.new(0, MENU_WIDTH, 0, MENU_HEIGHT)
+		Main.Position = UDim2.new(0.5, -MENU_WIDTH / 2, 0.5, -MENU_HEIGHT / 2)
+		MinBtn.Text = "[-]"
+	end
+end)
