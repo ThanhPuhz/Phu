@@ -386,6 +386,21 @@ MainBody.Size = UDim2.new(1, 0, 1, 0)
 MainBody.BackgroundTransparency = 1
 MainBody.ZIndex = 2
 MainBody.Parent = Main
+-- Tạo ảnh nền cho Menu
+local bgImage = Instance.new("ImageLabel")
+bgImage.Name = "MenuBackground"
+bgImage.Size = UDim2.new(1, 0, 1, 0)
+bgImage.Position = UDim2.new(0, 0, 0, 0)
+bgImage.BackgroundTransparency = 1
+
+bgImage.Image = "https://raw.githubusercontent.com/ThanhPuhz/Phu/main/anh_anime_buon_co_don_nu_12_df1fb7175b.jpg" 
+
+bgImage.ScaleType = Enum.ScaleType.Crop
+bgImage.ImageTransparency = 0.6 -- Độ mờ (0.6 là vừa mắt, nếu muốn rõ hơn thì giảm xuống 0.4)
+bgImage.ZIndex = 1 
+bgImage.Parent = MainBody
+
+Instance.new("UICorner", bgImage).CornerRadius = UDim.new(0, 8)
 
 local TopBlock = Instance.new("Frame")
 TopBlock.Size = UDim2.new(1, 0, 0, 34)
