@@ -6,6 +6,8 @@ local PANEL_W, PANEL_H = 560, 330
 local LOAD_TIME = 3
 local ENABLE_DRAGON = false -- tam tat chuc nang rong (true = bat lai)
 local ACCENT = Color3.fromRGB(130, 150, 255) -- mau nhan (doi mau o day)
+local HOLD_TIME = 0.5  -- phai giu bao lau (giay) moi keo duoc menu / nut tron
+local MOVE_SLOP = 10   -- vuot qua so pixel nay truoc khi du HOLD_TIME = huy (khong keo)
 
 local TABS = { "Combat", "ESP", "Player", "Auto Tele", "Server", "Fix Lag", "Settings" }
 
@@ -608,28 +610,90 @@ local ok, err = pcall(function()
 		end
 	end
 
-	local function makeDraggable(handle, target)
-		local dragging, dragStart, startPos, moved = false, nil, nil, false
+	-- Theo doi cac ngon tay dang cham man hinh (de biet nguoi choi co dang dung 2 tay khong)
+	local activeTouches = {}
+	local function othersDown(except)
+		local n = 0
+		for inp in pairs(activeTouches) do
+			local st = inp.UserInputState
+			if st == Enum.UserInputState.End or st == Enum.UserInputState.Cancel then
+				activeTouches[inp] = nil
+			elseif inp ~= except then
+				n = n + 1
+			end
+		end
+		return n
+	end
+	UIS.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.Touch then activeTouches[i] = true end
+	end)
+	UIS.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.Touch then activeTouches[i] = nil end
+	end)
+
+	-- Keo menu: phai GIU HOLD_TIME giay bang DUNG 1 NGON TAY moi vao che do keo.
+	-- Chi theo doi dung ngon tay do (ngon khac cham/vuot khong keo nham). Ngon thu 2 cham vao -> huy keo.
+	-- onArm(true/false): goi khi bat dau / ket thuc che do keo (de hien hieu ung).
+	local function makeDraggable(handle, target, onArm)
+		local dragInput, dragStart, startPos = nil, nil, nil
+		local armed, moved, token = false, false, 0
+
+		local function stopDrag()
+			if armed and onArm then pcall(onArm, false) end
+			armed, dragInput = false, nil
+		end
+
 		handle.InputBegan:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				dragging, moved = true, false
+			local isTouch = i.UserInputType == Enum.UserInputType.Touch
+			if not (isTouch or i.UserInputType == Enum.UserInputType.MouseButton1) then return end
+			if dragInput then return end
+			if isTouch and othersDown(i) > 0 then return end -- dang co ngon khac tren man hinh: khong cho keo
+			token = token + 1
+			local my = token
+			dragInput, dragStart, startPos = i, i.Position, target.Position
+			armed, moved = false, false
+			delay_(HOLD_TIME, function()
+				if my ~= token or dragInput ~= i or armed then return end
+				if isTouch and othersDown(i) > 0 then dragInput = nil return end
+				armed = true
 				dragStart, startPos = i.Position, target.Position
+				if onArm then pcall(onArm, true) end
+			end)
+		end)
+
+		UIS.InputBegan:Connect(function(i)
+			if dragInput and i ~= dragInput and i.UserInputType == Enum.UserInputType.Touch then
+				stopDrag() -- ngon thu 2 cham vao man hinh
 			end
 		end)
+
 		UIS.InputChanged:Connect(function(i)
-			if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-				local d = i.Position - dragStart
-				if d.Magnitude > 6 then moved = true end
-				if moved then
-					target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-				end
+			if not dragInput then return end
+			local isTouch = dragInput.UserInputType == Enum.UserInputType.Touch
+			if isTouch then
+				if i ~= dragInput then return end
+			elseif i.UserInputType ~= Enum.UserInputType.MouseMovement then
+				return
+			end
+			local d = i.Position - dragStart
+			if not armed then
+				if d.Magnitude > MOVE_SLOP then moved = true; dragInput = nil end -- vuot truoc khi du gio -> khong keo
+				return
+			end
+			if isTouch and othersDown(i) > 0 then stopDrag() return end
+			if d.Magnitude > 6 then moved = true end
+			if moved then
+				target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 			end
 		end)
+
 		UIS.InputEnded:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				dragging = false
+			if not dragInput then return end
+			if i == dragInput or (i.UserInputType == Enum.UserInputType.MouseButton1 and dragInput.UserInputType == Enum.UserInputType.MouseButton1) then
+				stopDrag()
 			end
 		end)
+
 		return function() return moved end
 	end
 
@@ -3406,7 +3470,9 @@ local ok, err = pcall(function()
 	-- (cho code combat cua ban)
 
 	selectTab(TABS[1])
-	makeDraggable(bar, panel)
+	makeDraggable(bar, panel, function(on)
+		tween(panelStroke, { Thickness = on and 4 or 2 }, 0.12)
+	end)
 
 	--==================== CONFIRM DELETE ====================
 	local confirm = Instance.new("Frame")
@@ -3505,7 +3571,10 @@ local ok, err = pcall(function()
 		t.Parent = icon
 	end
 
-	local iconMoved = makeDraggable(icon, icon)
+	local iconMoved = makeDraggable(icon, icon, function(on)
+		tween(iconScale, { Scale = on and 1.18 or 1 }, 0.12, Enum.EasingStyle.Back)
+		tween(iconStroke, { Thickness = on and 5 or 2.5 }, 0.12)
+	end)
 
 	--==================== ANIMATION MENU <-> ICON ====================
 	local panelHome = panel.Position
@@ -3514,8 +3583,9 @@ local ok, err = pcall(function()
 	local SHIFT = (PANEL_H - 40) / 2
 
 	local function iconCenter()
-		local p, s = icon.AbsolutePosition, icon.AbsoluteSize
-		return UDim2.fromOffset(p.X + s.X / 2, p.Y + s.Y / 2)
+		-- icon va panel cung la con cua gui -> dung Position cua icon (khong dung AbsolutePosition de khong lech do notch / thanh tren)
+		local p = icon.Position
+		return UDim2.new(p.X.Scale, p.X.Offset + ICON_SIZE / 2, p.Y.Scale, p.Y.Offset + ICON_SIZE / 2)
 	end
 
 	local function pulse(big)
