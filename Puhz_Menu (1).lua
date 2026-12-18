@@ -6,6 +6,8 @@ local PANEL_W, PANEL_H = 560, 330
 local LOAD_TIME = 3
 local ENABLE_DRAGON = false -- tam tat chuc nang rong (true = bat lai)
 local ACCENT = Color3.fromRGB(130, 150, 255) -- mau nhan (doi mau o day)
+local OPEN_STYLE = "laser" -- hieu ung mo/dong menu: "laser" (tia do-xanh) | "crack" (vet nut) | "car" (xe) | "dragon" (rong). Doi nhanh trong Settings
+local EMOJI_DIR = -1 -- huong chay cua xe/rong: -1 = phai sang trai, 1 = trai sang phai (doi neu emoji bi quay nguoc dau)
 
 local TABS = { "Combat", "Aimbot", "ESP", "Player", "Auto Tele", "Chuc Nang", "Server", "Fix Lag", "Settings" }
 
@@ -2745,6 +2747,12 @@ local ok, err = pcall(function()
 		-- ===================== SETTINGS: NGON NGU =====================
 		addLabel("Settings", "Ngon ngu / Language")
 		addChoices("Settings", { "Tieng Viet", "English", "Espanol", "Portugues", "Bahasa" }, 1, function(nm) --[[ TODO ]] end)
+
+		addLabel("Settings", "Hieu ung mo menu")
+		do
+			local styles = { "laser", "crack", "car", "dragon" }
+			addCycle("Settings", "Kieu", styles, table.find(styles, OPEN_STYLE) or 1, function(v) OPEN_STYLE = v end)
+		end
 	end
 
 	--==================== COMBAT ====================
@@ -2888,9 +2896,9 @@ local ok, err = pcall(function()
 		end
 	end)
 
-	--==================== HIEU UNG LAZER MO / DONG MENU ====================
-	-- Mo: nut tron ban tia lazer toi tam menu -> tia cat ngang man hinh -> khe nut toac ra, menu lo ra + tia lua.
-	-- Dong: khe khep lai -> tia ngang thu ve -> tia lazer bi hut nguoc vao nut tron.
+	--==================== HIEU UNG MO / DONG MENU ====================
+	-- Kieu: "laser" (2 tia do + xanh quan nhau), "crack" (vet nut), "car" (xe), "dragon" (rong). Doi bang OPEN_STYLE o dau file hoac trong Settings.
+	-- Vat the chay ngang man hinh o tam menu; menu lo ra (khi mo) hoac bi xoa (khi dong) dan theo dau vat the.
 	local fxLayer = Instance.new("Frame")
 	fxLayer.Name = "FxLayer"
 	fxLayer.Size = UDim2.new(1, 0, 1, 0)
@@ -2917,12 +2925,35 @@ local ok, err = pcall(function()
 		return Vector2.new(u.X.Scale * sz.X + u.X.Offset, u.Y.Scale * sz.Y + u.Y.Offset)
 	end
 
-	local function iconCenterV()
-		local p, sz = icon.AbsolutePosition, icon.AbsoluteSize
-		return Vector2.new(p.X + sz.X / 2, p.Y + sz.Y / 2)
+	local RED = Color3.fromRGB(255, 45, 70)
+	local BLUE = Color3.fromRGB(55, 125, 255)
+
+	-- tia lua / bui bay ra
+	local function sparks(pos, n, spreadX, spreadY, c1, c2)
+		for i = 1, n do
+			local sp = Instance.new("Frame")
+			local sz = math.random(3, 6)
+			sp.Size = UDim2.fromOffset(sz, sz)
+			sp.AnchorPoint = Vector2.new(0.5, 0.5)
+			sp.Position = UDim2.fromOffset(pos.X, pos.Y)
+			sp.BackgroundColor3 = (i % 2 == 0) and (c1 or WHITE) or (c2 or ACCENT)
+			sp.BorderSizePixel = 0
+			sp.ZIndex = 44
+			sp.Parent = fxLayer
+			corner(sp, UDim.new(1, 0))
+			local dx = (math.random() * 2 - 1) * spreadX
+			local dy = (math.random() * 2 - 1) * spreadY
+			local tt = 0.3 + math.random() * 0.3
+			tween(sp, {
+				Position = UDim2.fromOffset(pos.X + dx, pos.Y + dy),
+				BackgroundTransparency = 1,
+				Size = UDim2.fromOffset(1, 1),
+			}, tt, Enum.EasingStyle.Quad)
+			delay_(tt + 0.05, function() sp:Destroy() end)
+		end
 	end
 
-	-- tia lazer: lop sang mau nhan o ngoai + loi trang o trong
+	-- tia sang: lop sang mau nhan o ngoai + loi trang o trong (dung cho vet nut)
 	local function newBeam(thick)
 		local glow = Instance.new("Frame")
 		glow.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -2951,63 +2982,188 @@ local ok, err = pcall(function()
 		delay_(t + 0.05, function() g:Destroy() end)
 	end
 
-	-- mep sang cua khe nut (mo ra tren / duoi)
-	local function edgeLine()
-		local e = Instance.new("Frame")
-		e.AnchorPoint = Vector2.new(0.5, 0.5)
-		e.Size = UDim2.fromOffset(PANEL_W + 200, 3)
-		e.BackgroundColor3 = WHITE
-		e.BorderSizePixel = 0
-		e.ZIndex = 43
-		e.Parent = fxLayer
-		local gr = Instance.new("UIGradient")
-		gr.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.15, 0.1),
-			NumberSequenceKeypoint.new(0.85, 0.1),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		gr.Parent = e
-		return e
+	local function mkBar(parent, color, h, z)
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0, 0.5)
+		f.Position = UDim2.new(0, 0, 0.5, 0)
+		f.Size = UDim2.new(1, 0, 0, h)
+		f.BackgroundColor3 = color
+		f.BorderSizePixel = 0
+		f.ZIndex = z
+		f.Parent = parent
+		corner(f, UDim.new(1, 0))
+		return f
 	end
 
-	local function fadeEdge(e, t)
-		tween(e, { BackgroundTransparency = 1 }, t, Enum.EasingStyle.Quad)
-		delay_(t + 0.05, function() e:Destroy() end)
+	--==== KIEU 1: LAZER DO + XANH ====
+	local function runLaser(y, x0, x1, Tm, dirR)
+		local L = 460
+		local box = Instance.new("Frame")
+		box.AnchorPoint = Vector2.new(0.5, 0.5)
+		box.Size = UDim2.fromOffset(L, 30)
+		box.BackgroundTransparency = 1
+		box.ZIndex = 42
+		box.Parent = fxLayer
+
+		local halo = mkBar(box, Color3.fromRGB(190, 70, 255), 26, 41)
+		halo.BackgroundTransparency = 0.65
+		local red = mkBar(box, RED, 6, 43)
+		local blue = mkBar(box, BLUE, 6, 43)
+		local core = mkBar(box, WHITE, 4, 44)
+		for _, b in ipairs({ halo, red, blue, core }) do
+			local g = Instance.new("UIGradient") -- duoi tia mo dan
+			g.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.75, 0.15),
+				NumberSequenceKeypoint.new(1, 0),
+			})
+			g.Rotation = (dirR == 1) and 0 or 180
+			g.Parent = b
+		end
+
+		local head = Instance.new("Frame") -- dau tia chop sang
+		head.AnchorPoint = Vector2.new(0.5, 0.5)
+		head.Size = UDim2.fromOffset(26, 26)
+		head.Position = UDim2.new((dirR == 1) and 1 or 0, 0, 0.5, 0)
+		head.BackgroundColor3 = WHITE
+		head.BorderSizePixel = 0
+		head.ZIndex = 45
+		head.Parent = box
+		corner(head, UDim.new(1, 0))
+		local hs = Instance.new("UIStroke")
+		hs.Color = Color3.fromRGB(200, 80, 255)
+		hs.Thickness = 5
+		hs.Transparency = 0.3
+		hs.Parent = head
+
+		local function cx(x) return x - dirR * L / 2 end
+		box.Position = UDim2.fromOffset(cx(x0), y)
+		tween(box, { Position = UDim2.fromOffset(cx(x1), y) }, Tm, Enum.EasingStyle.Linear)
+
+		spawn_(function()
+			local t0 = tick()
+			while box.Parent do
+				local tt = tick() - t0
+				local o = math.sin(tt * 38) * 7 -- 2 tia do / xanh quan nhau
+				red.Position = UDim2.new(0, 0, 0.5, o)
+				blue.Position = UDim2.new(0, 0, 0.5, -o)
+				local hx = x0 + (x1 - x0) * math.clamp(tt / Tm, 0, 1)
+				sparks(Vector2.new(hx, y), 2, 40, 45, RED, BLUE)
+				wait_(0.045)
+			end
+		end)
+		delay_(Tm + 0.15, function() box:Destroy() end)
 	end
 
-	-- tia lua bay ra
-	local function sparks(pos, n, spreadX, spreadY)
-		for i = 1, n do
-			local sp = Instance.new("Frame")
-			local sz = math.random(3, 6)
-			sp.Size = UDim2.fromOffset(sz, sz)
-			sp.AnchorPoint = Vector2.new(0.5, 0.5)
-			sp.Position = UDim2.fromOffset(pos.X, pos.Y)
-			sp.BackgroundColor3 = (i % 2 == 0) and WHITE or ACCENT
-			sp.BorderSizePixel = 0
-			sp.ZIndex = 44
-			sp.Parent = fxLayer
-			corner(sp, UDim.new(1, 0))
-			local dx = (math.random() * 2 - 1) * spreadX
-			local dy = (math.random() * 2 - 1) * spreadY
-			local tt = 0.35 + math.random() * 0.35
-			tween(sp, {
-				Position = UDim2.fromOffset(pos.X + dx, pos.Y + dy),
-				BackgroundTransparency = 1,
-				Size = UDim2.fromOffset(1, 1),
-			}, tt, Enum.EasingStyle.Quad)
-			delay_(tt + 0.05, function() sp:Destroy() end)
+	--==== KIEU 2: VET NUT ====
+	local function runCrack(y, x0, x1, Tm, vsx)
+		local N = 26
+		local pts = {}
+		for i = 0, N do
+			local j = (i == 0 or i == N) and 0 or (math.random() * 2 - 1) * 24
+			pts[i] = Vector2.new(vsx * i / N, y + j)
+		end
+		local function tAt(x) return math.clamp((x - x0) / (x1 - x0), 0, 1) * Tm end
+		local made = {}
+		local function seg(a, b, thick, at)
+			local dv = b - a
+			local len = dv.Magnitude
+			if len < 1 then return end
+			local g, c = newBeam(thick)
+			g.Rotation = math.deg(math.atan2(dv.Y, dv.X))
+			local mid = a + dv / 2
+			g.Position = UDim2.fromOffset(mid.X, mid.Y)
+			g.Size = UDim2.new(0, len + 2, 0, thick * 4)
+			g.BackgroundTransparency = 1
+			c.BackgroundTransparency = 1
+			made[#made + 1] = { g, c }
+			delay_(at, function()
+				if g.Parent then
+					g.BackgroundTransparency = 0.45
+					c.BackgroundTransparency = 0
+					sparks(b, 2, 25, 25)
+				end
+			end)
+		end
+		for i = 0, N - 1 do
+			seg(pts[i], pts[i + 1], 3, tAt((pts[i].X + pts[i + 1].X) / 2))
+			if i % 3 == 1 then -- nhanh nut phu
+				local a = pts[i]
+				local sgn = (i % 2 == 0) and 1 or -1
+				local b = a + Vector2.new((math.random() * 2 - 1) * 40, sgn * (30 + math.random() * 50))
+				seg(a, b, 2, tAt(a.X) + 0.04)
+			end
+		end
+		delay_(Tm + 0.05, function()
+			for _, p in ipairs(made) do fadeBeam(p[1], p[2], 0.4) end
+		end)
+	end
+
+	--==== KIEU 3 / 4: XE, RONG (emoji chay ngang) ====
+	local function runEmoji(emoji, size, y, x0, x1, Tm, dirR, fire)
+		local lb = Instance.new("TextLabel")
+		lb.AnchorPoint = Vector2.new(0.5, 0.5)
+		lb.Size = UDim2.fromOffset(size, size)
+		lb.BackgroundTransparency = 1
+		lb.Text = emoji
+		lb.TextSize = size
+		lb.ZIndex = 45
+		lb.Position = UDim2.fromOffset(x0, y)
+		lb.Parent = fxLayer
+		tween(lb, { Position = UDim2.fromOffset(x1, y) }, Tm, Enum.EasingStyle.Linear)
+
+		local c1 = fire and Color3.fromRGB(255, 170, 40) or Color3.fromRGB(210, 210, 215)
+		local c2 = fire and Color3.fromRGB(255, 80, 30) or Color3.fromRGB(120, 120, 130)
+		spawn_(function()
+			local t0 = tick()
+			while lb.Parent do
+				local tt = tick() - t0
+				local hx = x0 + (x1 - x0) * math.clamp(tt / Tm, 0, 1)
+				-- vach toc do phia sau
+				local sl = Instance.new("Frame")
+				sl.AnchorPoint = Vector2.new(0.5, 0.5)
+				sl.Size = UDim2.fromOffset(90, 3)
+				local sy = y + (math.random() * 2 - 1) * size * 0.45
+				local bx = hx - dirR * (size * 0.6 + 45)
+				sl.Position = UDim2.fromOffset(bx, sy)
+				sl.BackgroundColor3 = c1
+				sl.BackgroundTransparency = 0.2
+				sl.BorderSizePixel = 0
+				sl.ZIndex = 44
+				sl.Parent = fxLayer
+				tween(sl, { Position = UDim2.fromOffset(bx - dirR * 120, sy), BackgroundTransparency = 1 }, 0.3, Enum.EasingStyle.Quad)
+				delay_(0.35, function() sl:Destroy() end)
+				sparks(Vector2.new(hx - dirR * size * 0.5, y + size * 0.2), 2, 50, 30, c1, c2)
+				wait_(0.04)
+			end
+		end)
+		delay_(Tm + 0.15, function() lb:Destroy() end)
+	end
+
+	local function dirOf(style)
+		return (style == "car" or style == "dragon") and EMOJI_DIR or 1
+	end
+
+	local function startRunner(style, y, x0, x1, Tm, dirR, vsx)
+		if style == "crack" then
+			runCrack(y, x0, x1, Tm, vsx)
+		elseif style == "car" then
+			runEmoji("🚗", 84, y, x0, x1, Tm, dirR, false)
+		elseif style == "dragon" then
+			runEmoji("🐉", 100, y, x0, x1, Tm, dirR, true)
+		else
+			runLaser(y, x0, x1, Tm, dirR)
 		end
 	end
 
-	-- holder o dang "dai ngang" co tam tai tam menu (cat menu theo chieu cao h)
-	local function bandHolder(h)
+	-- holder dang "dai ngang": cat menu theo chieu rong w, giu co dinh 1 canh (trai hoac phai) tai vi tri menu
+	local function bandHolderX(fixedRight, w, Wm, Hh)
+		local T = absOf(panelHome)
 		holder.ClipsDescendants = true
-		holder.AnchorPoint = Vector2.new(0.5, 0.5)
-		holder.Position = panelHome
-		holder.Size = UDim2.new(1, 0, 0, h)
-		panel.Position = UDim2.new(0.5, 0, 0.5, 0)
+		holder.AnchorPoint = Vector2.new(fixedRight and 1 or 0, 0.5)
+		holder.Position = UDim2.fromOffset(fixedRight and (T.X + Wm / 2) or (T.X - Wm / 2), T.Y)
+		holder.Size = UDim2.fromOffset(w, Hh)
+		panel.Position = fixedRight and UDim2.new(1, -Wm / 2, 0.5, 0) or UDim2.new(0, Wm / 2, 0.5, 0)
 	end
 
 	local function normalHolder()
@@ -3024,99 +3180,48 @@ local ok, err = pcall(function()
 		spawn_(function()
 			local okA, errA = pcall(function()
 				local vs = gui.AbsoluteSize
-				local ic = iconCenterV()
-				local wide = vs.X * 2 + 200
 				local panelH = minimized and 40 or PANEL_H
+				local Wm, Hh = PANEL_W + 16, panelH + 14
+				local style = OPEN_STYLE
+				local dirR = dirOf(style)
+				local pad = 300
+				local x0, x1
+				if dirR == 1 then x0, x1 = -pad, vs.X + pad else x0, x1 = vs.X + pad, -pad end
+				local Tm = 0.85
+				local function tAt(x) return math.clamp((x - x0) / (x1 - x0), 0, 1) * Tm end
 
 				if v then
-					--================ MO ================
+					--================ MO: menu lo ra phia sau vat the ================
 					local T = absOf(panelHome)
-					bandHolder(2)
-					panelScale.Scale = 0.94
-					pulse(1.2)
-
-					-- 1) lazer ban tu nut tron toi tam menu
-					local beam, bcore
-					local d = T - ic
-					local dist = d.Magnitude
-					if dist > 8 then
-						beam, bcore = newBeam(3)
-						beam.Rotation = math.deg(math.atan2(d.Y, d.X))
-						beam.Position = UDim2.fromOffset(ic.X, ic.Y)
-						local mid = ic + d / 2
-						tween(beam, { Position = UDim2.fromOffset(mid.X, mid.Y), Size = UDim2.new(0, dist, 0, 12) }, 0.16, Enum.EasingStyle.Quad)
-						wait_(0.16)
-					end
-
-					-- 2) tia cat ngang toan man hinh tu tam menu
-					local line, lcore = newBeam(3)
-					line.Position = UDim2.fromOffset(T.X, T.Y)
-					tween(line, { Size = UDim2.new(0, wide, 0, 12) }, 0.22, Enum.EasingStyle.Quint)
-					if beam then fadeBeam(beam, bcore, 0.25) end
-					flash(0.7, 0.35)
-					sparks(T, 14, 90, 50)
-					wait_(0.2)
-
-					-- 3) khe nut toac ra, menu lo ra
+					local tA, tB = tAt(T.X - Wm / 2), tAt(T.X + Wm / 2)
+					if tA > tB then tA, tB = tB, tA end
+					bandHolderX(dirR == -1, 0, Wm, Hh)
 					panel.Visible = true
-					local e1, e2 = edgeLine(), edgeLine()
-					e1.Position = UDim2.fromOffset(T.X, T.Y)
-					e2.Position = UDim2.fromOffset(T.X, T.Y)
-					tween(holder, { Size = UDim2.new(1, 0, 0, panelH + 14) }, 0.55, Enum.EasingStyle.Quint)
-					tween(e1, { Position = UDim2.fromOffset(T.X, T.Y - panelH / 2) }, 0.55, Enum.EasingStyle.Quint)
-					tween(e2, { Position = UDim2.fromOffset(T.X, T.Y + panelH / 2) }, 0.55, Enum.EasingStyle.Quint)
-					tween(panelScale, { Scale = 1 }, 0.55, Enum.EasingStyle.Quint)
-					fadeBeam(line, lcore, 0.35)
-					sparks(T, 26, 360, 40)
-					wait_(0.6)
-					fadeEdge(e1, 0.3)
-					fadeEdge(e2, 0.3)
+					pulse(1.2)
+					flash(0.75, 0.3)
+					startRunner(style, T.Y, x0, x1, Tm, dirR, vs.X)
+					delay_(tA, function()
+						flash(0.6, 0.35)
+						tween(holder, { Size = UDim2.fromOffset(Wm, Hh) }, math.max(tB - tA, 0.05), Enum.EasingStyle.Linear)
+					end)
+					wait_(Tm + 0.1)
 					normalHolder()
-					panelScale.Scale = 1
 				else
-					--================ DONG ================
+					--================ DONG: menu bi xoa dan phia sau vat the ================
 					panelHome = panel.Position
 					local T = absOf(panelHome)
-					bandHolder(panelH + 14)
-
-					-- 1) khe khep lai
-					local e1, e2 = edgeLine(), edgeLine()
-					e1.Position = UDim2.fromOffset(T.X, T.Y - panelH / 2)
-					e2.Position = UDim2.fromOffset(T.X, T.Y + panelH / 2)
-					tween(holder, { Size = UDim2.new(1, 0, 0, 2) }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-					tween(e1, { Position = UDim2.fromOffset(T.X, T.Y) }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-					tween(e2, { Position = UDim2.fromOffset(T.X, T.Y) }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-					tween(panelScale, { Scale = 0.94 }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-					wait_(0.35)
-					panel.Visible = false
-					fadeEdge(e1, 0.15)
-					fadeEdge(e2, 0.15)
-
-					-- 2) tia ngang thu ve tam
-					local line, lcore = newBeam(3)
-					line.Position = UDim2.fromOffset(T.X, T.Y)
-					line.Size = UDim2.new(0, wide, 0, 12)
+					local tA, tB = tAt(T.X - Wm / 2), tAt(T.X + Wm / 2)
+					if tA > tB then tA, tB = tB, tA end
+					bandHolderX(dirR == 1, Wm, Wm, Hh)
 					flash(0.8, 0.3)
-					tween(line, { Size = UDim2.new(0, 0, 0, 12) }, 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-					sparks(T, 10, 80, 40)
-					wait_(0.22)
-					line:Destroy()
-
-					-- 3) lazer bi hut ve nut tron
-					local d = ic - T
-					local dist = d.Magnitude
-					if dist > 8 then
-						local beam = newBeam(3)
-						beam.Rotation = math.deg(math.atan2(d.Y, d.X))
-						local mid = T + d / 2
-						beam.Position = UDim2.fromOffset(mid.X, mid.Y)
-						beam.Size = UDim2.new(0, dist, 0, 12)
-						tween(beam, { Position = UDim2.fromOffset(ic.X, ic.Y), Size = UDim2.new(0, 0, 0, 12) }, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-						wait_(0.2)
-						beam:Destroy()
-					end
+					startRunner(style, T.Y, x0, x1, Tm, dirR, vs.X)
+					delay_(tA, function()
+						flash(0.6, 0.35)
+						tween(holder, { Size = UDim2.fromOffset(0, Hh) }, math.max(tB - tA, 0.05), Enum.EasingStyle.Linear)
+					end)
+					wait_(Tm + 0.1)
+					panel.Visible = false
 					normalHolder()
-					panelScale.Scale = 1
 					pulse(1.25)
 				end
 			end)
@@ -3124,7 +3229,6 @@ local ok, err = pcall(function()
 				warn("[Puhz Menu] Loi hieu ung: " .. tostring(errA))
 				panel.Visible = v
 				normalHolder()
-				panelScale.Scale = 1
 			end
 			busy = false
 		end)
