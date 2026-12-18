@@ -2887,16 +2887,16 @@ local ok, err = pcall(function()
 		if v then -- PHONG RA tu nut tron
 			panel.Position = center
 			panelScale.Scale = 0
-			panel.Rotation = -25
+			panel.Rotation = 0 -- KHONG xoay panel: Roblox khong cat (clip) dung khi frame dang xoay -> thanh cuon bi tran chuc nang ra ngoai
 			panel.Visible = true
 			pulse(1.2)
 			tween(panelScale, { Scale = 1 }, 0.45, Enum.EasingStyle.Back)
-			tween(panel, { Position = panelHome, Rotation = 0 }, 0.45, Enum.EasingStyle.Quint)
+			tween(panel, { Position = panelHome }, 0.45, Enum.EasingStyle.Quint)
 			delay_(0.5, function() busy = false end)
 		else -- BI HUT VAO nut tron
 			panelHome = panel.Position
 			tween(panelScale, { Scale = 0 }, 0.35, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-			tween(panel, { Position = center, Rotation = 25 }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+			tween(panel, { Position = center }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 			delay_(0.36, function()
 				panel.Visible = false
 				panel.Position = panelHome
