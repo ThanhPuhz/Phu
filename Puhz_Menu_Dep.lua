@@ -485,7 +485,7 @@ local ok, err = pcall(function()
 		pages[name] = pg
 
 		local pl = Instance.new("UIListLayout")
-		pl.Padding = UDim.new(0, 7)
+		pl.Padding = UDim.new(0, 6)
 		pl.SortOrder = Enum.SortOrder.LayoutOrder
 		pl.Parent = pg
 		local orderN = 0
@@ -618,7 +618,7 @@ local ok, err = pcall(function()
 		local pg = pages[tabName]
 		if not pg then return end
 		local f = Instance.new("Frame")
-		f.Size = UDim2.new(1, -4, 0, 22)
+		f.Size = UDim2.new(1, -4, 0, 20)
 		f.BackgroundTransparency = 1
 		f.Parent = pg
 		local line = Instance.new("Frame")
@@ -647,11 +647,11 @@ local ok, err = pcall(function()
 	local function addButton(tabName, text, callback)
 		local pg = pages[tabName]
 		if not pg then return end
-		local wrap, face = make3D(pg, 40, C_FACE)
+		local wrap, face = make3D(pg, 34, C_FACE)
 		face.Text = text
 		face.TextColor3 = TEXT
 		face.Font = Enum.Font.GothamMedium
-		face.TextSize = 14
+		face.TextSize = 13
 		face.MouseButton1Click:Connect(function()
 			if callback then pcall(callback) end
 		end)
@@ -664,7 +664,7 @@ local ok, err = pcall(function()
 		local state = false
 		local ON_FACE = C_FACE:Lerp(ACCENT, 0.16)
 		local OFF_TRACK = Color3.fromRGB(20, 21, 28)
-		local wrap, face, fs, st = make3D(pg, 40, C_FACE)
+		local wrap, face, fs, st = make3D(pg, 34, C_FACE)
 
 		local bar = Instance.new("Frame")
 		bar.Size = UDim2.new(0, 3, 0, 0)
@@ -676,20 +676,20 @@ local ok, err = pcall(function()
 		corner(bar, UDim.new(1, 0))
 
 		local lbl = Instance.new("TextLabel")
-		lbl.Size = UDim2.new(1, -70, 1, 0)
-		lbl.Position = UDim2.new(0, 14, 0, 0)
+		lbl.Size = UDim2.new(1, -62, 1, 0)
+		lbl.Position = UDim2.new(0, 12, 0, 0)
 		lbl.BackgroundTransparency = 1
 		lbl.Text = text
 		lbl.TextColor3 = TEXT
 		lbl.Font = Enum.Font.GothamMedium
-		lbl.TextSize = 14
+		lbl.TextSize = 13
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
 		lbl.Parent = face
 
 		local sw = Instance.new("Frame")
-		sw.Size = UDim2.new(0, 40, 0, 22)
+		sw.Size = UDim2.new(0, 34, 0, 18)
 		sw.AnchorPoint = Vector2.new(1, 0.5)
-		sw.Position = UDim2.new(1, -12, 0.5, 0)
+		sw.Position = UDim2.new(1, -10, 0.5, 0)
 		sw.BackgroundColor3 = OFF_TRACK
 		sw.BorderSizePixel = 0
 		sw.Parent = face
@@ -697,9 +697,9 @@ local ok, err = pcall(function()
 		local swStroke = stroke(sw, C_LINE, 1.2)
 
 		local knob = Instance.new("Frame")
-		knob.Size = UDim2.new(0, 16, 0, 16)
+		knob.Size = UDim2.new(0, 12, 0, 12)
 		knob.AnchorPoint = Vector2.new(0.5, 0.5)
-		knob.Position = UDim2.new(0, 11, 0.5, 0)
+		knob.Position = UDim2.new(0, 9, 0.5, 0)
 		knob.BackgroundColor3 = C_MUTED
 		knob.BorderSizePixel = 0
 		knob.ZIndex = 2
@@ -710,19 +710,19 @@ local ok, err = pcall(function()
 		local function apply(on, animate)
 			local t = animate and 0.22 or 0
 			tween(knob, {
-				Position = on and UDim2.new(0, 29, 0.5, 0) or UDim2.new(0, 11, 0.5, 0),
+				Position = on and UDim2.new(0, 25, 0.5, 0) or UDim2.new(0, 9, 0.5, 0),
 				BackgroundColor3 = on and WHITE or C_MUTED,
 			}, t, Enum.EasingStyle.Back)
 			tween(sw, { BackgroundColor3 = on and ACCENT or OFF_TRACK }, t)
 			tween(swStroke, { Color = on and ACCENT or C_LINE }, t)
-			tween(bar, { Size = on and UDim2.new(0, 3, 0, 18) or UDim2.new(0, 3, 0, 0) }, t, Enum.EasingStyle.Back)
+			tween(bar, { Size = on and UDim2.new(0, 3, 0, 14) or UDim2.new(0, 3, 0, 0) }, t, Enum.EasingStyle.Back)
 			tween(lbl, { TextColor3 = on and WHITE or TEXT }, t)
 			st.base = on and ON_FACE or C_FACE
 			st.hi = st.base:Lerp(WHITE, 0.09)
 			tween(face, { BackgroundColor3 = st.base }, t)
 			if animate then
-				knob.Size = UDim2.new(0, 22, 0, 16) -- keo dai roi thu lai
-				tween(knob, { Size = UDim2.new(0, 16, 0, 16) }, 0.28, Enum.EasingStyle.Back)
+				knob.Size = UDim2.new(0, 17, 0, 12) -- keo dai roi thu lai
+				tween(knob, { Size = UDim2.new(0, 12, 0, 12) }, 0.28, Enum.EasingStyle.Back)
 			end
 		end
 
@@ -2387,7 +2387,7 @@ local ok, err = pcall(function()
 			end
 
 			local cardWrap = Instance.new("Frame")
-			cardWrap.Size = UDim2.new(1, -4, 0, 108)
+			cardWrap.Size = UDim2.new(1, -4, 0, 98)
 			cardWrap.BackgroundColor3 = C_EDGE
 			cardWrap.BorderSizePixel = 0
 			cardWrap.Parent = pg
@@ -2427,7 +2427,7 @@ local ok, err = pcall(function()
 
 			local track = Instance.new("Frame")
 			track.Size = UDim2.new(1, -28, 0, 8)
-			track.Position = UDim2.new(0, 14, 0, 44)
+			track.Position = UDim2.new(0, 14, 0, 40)
 			track.BackgroundColor3 = INNER
 			track.BorderSizePixel = 0
 			track.Parent = card
@@ -2465,8 +2465,8 @@ local ok, err = pcall(function()
 			local chips = {}
 			if presets and #presets > 0 then
 				local row = Instance.new("Frame")
-				row.Size = UDim2.new(1, -20, 0, 28)
-				row.Position = UDim2.new(0, 10, 0, 68)
+				row.Size = UDim2.new(1, -20, 0, 24)
+				row.Position = UDim2.new(0, 10, 0, 62)
 				row.BackgroundTransparency = 1
 				row.Parent = card
 				local lay = Instance.new("UIListLayout")
@@ -3049,31 +3049,17 @@ local ok, err = pcall(function()
 	end)
 
 	local function showPanel(v)
-		if busy or v == panel.Visible then return end
-		busy = true
-		local center = iconCenter()
-		if v then -- PHONG RA tu nut tron
-			panel.Position = center
-			panelScale.Scale = 0
-			panel.Rotation = -25
+		if v == panel.Visible then return end
+		if v then -- MO: hien ngay, khong hieu ung
+			panelScale.Scale = 1
+			panel.Rotation = 0
+			panel.Position = panelHome
 			panel.Visible = true
 			lockRemember(0.7)
 			restoreScroll(currentTab)
-			pulse(1.2)
-			tween(panelScale, { Scale = 1 }, 0.45, Enum.EasingStyle.Back)
-			tween(panel, { Position = panelHome, Rotation = 0 }, 0.45, Enum.EasingStyle.Quint)
-			delay_(0.5, function() busy = false end)
-		else -- BI HUT VAO nut tron
+		else -- TAT: an ngay, nho vi tri hien tai
 			panelHome = panel.Position
-			tween(panelScale, { Scale = 0 }, 0.35, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-			tween(panel, { Position = center, Rotation = 25 }, 0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-			delay_(0.36, function()
-				panel.Visible = false
-				panel.Position = panelHome
-				panel.Rotation = 0
-				pulse(1.25)
-				busy = false
-			end)
+			panel.Visible = false
 		end
 	end
 
